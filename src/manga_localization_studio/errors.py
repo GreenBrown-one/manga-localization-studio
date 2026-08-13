@@ -19,3 +19,15 @@ class PairingError(MangaLocalizationError):
 
 class RegistrationError(MangaLocalizationError):
     """Image registration could not produce a trustworthy transform."""
+
+
+class AdapterUnavailableError(MangaLocalizationError):
+    """A selected optional adapter is not installed or cannot be loaded."""
+
+
+class DetectionError(MangaLocalizationError):
+    """Text detection failed for one page."""
+
+
+class OCRError(MangaLocalizationError):
+    """OCR failed for one region or page."""

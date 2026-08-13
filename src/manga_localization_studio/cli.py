@@ -1,4 +1,4 @@
-"""GUI launcher and a small headless M0/M1 automation interface."""
+"""GUI launcher and headless project automation interface."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from .adapters import default_registry
 from .errors import MangaLocalizationError, RegistrationError
-from .models import APP_VERSION, project_json_schema
+from .models import APP_VERSION, OCRStatus, project_json_schema
 from .persistence import ProjectDocument
 from .workflow import ProjectWorkflow
 
@@ -17,7 +18,7 @@ from .workflow import ProjectWorkflow
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mls",
-        description="Manga Localization Studio M0/M1",
+        description="Manga Localization Studio M0-M2",
     )
     parser.add_argument("--version", action="version", version=APP_VERSION)
     commands = parser.add_subparsers(dest="command")
@@ -39,11 +40,46 @@ def _parser() -> argparse.ArgumentParser:
     register.add_argument("project", type=Path)
     register.add_argument("--page")
 
+    detect = commands.add_parser("detect", help="detect text regions on one or every page")
+    detect.add_argument("project", type=Path)
+    detect.add_argument("--page")
+    detect.add_argument("--detector")
+    detect.add_argument("--force", action="store_true")
+
+    ocr = commands.add_parser("ocr", help="recognise Japanese text for one region, page, or volume")
+    ocr.add_argument("project", type=Path)
+    ocr.add_argument("--page")
+    ocr.add_argument("--region")
+    ocr.add_argument("--adapter")
+    ocr.add_argument("--cross-check")
+    ocr.add_argument("--force", action="store_true")
+
+    regions = commands.add_parser("regions", help="print persisted M2 region data")
+    regions.add_argument("project", type=Path)
+    regions.add_argument("--page")
+
+    set_text = commands.add_parser("set-text", help="manually confirm Japanese source text")
+    set_text.add_argument("project", type=Path)
+    set_text.add_argument("--page", required=True)
+    set_text.add_argument("--region", required=True)
+    set_text.add_argument("--text", required=True)
+
+    settings = commands.add_parser("settings", help="show or validate/update project settings")
+    settings.add_argument("project", type=Path)
+    settings.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=JSON_VALUE",
+        help="may be repeated; values use JSON syntax where possible",
+    )
+
     inspect = commands.add_parser("inspect", help="print a project status summary")
     inspect.add_argument("project", type=Path)
     inspect.add_argument("--json", action="store_true")
 
     commands.add_parser("schema", help="print the project JSON Schema")
+    commands.add_parser("adapters", help="list detector/OCR adapters and availability")
     return parser
 
 
@@ -61,7 +97,70 @@ def _summary(document: ProjectDocument) -> dict:
             page.registration is not None and page.registration.status.value == "needs_review"
             for page in pages
         ),
+        "active_regions": sum(len(page.active_regions()) for page in pages),
+        "archived_regions": sum(
+            sum(not region.active for region in page.regions) for page in pages
+        ),
+        "ocr_ok": sum(
+            region.ocr_status in {OCRStatus.OK, OCRStatus.MANUAL_CONFIRMED}
+            for page in pages
+            for region in page.active_regions()
+        ),
+        "ocr_review": sum(
+            region.ocr_status in {OCRStatus.WARNING, OCRStatus.REVIEW_REQUIRED, OCRStatus.FAILED}
+            for page in pages
+            for region in page.active_regions()
+        ),
     }
+
+
+def _adapter_summary() -> dict:
+    def serialise(items) -> list[dict]:
+        return [
+            {
+                **asdict(item.info),
+                "available": item.available,
+                "unavailable_reason": item.reason,
+            }
+            for item in items
+        ]
+
+    return {
+        "detectors": serialise(default_registry.list_detectors()),
+        "ocr": serialise(default_registry.list_ocr()),
+    }
+
+
+def _regions(document: ProjectDocument, page_id: str | None) -> list[dict]:
+    pages = (
+        [document.project.page_by_id(page_id)] if page_id is not None else document.project.pages
+    )
+    return [
+        {
+            "page_id": page.id,
+            "regions": [region.model_dump(mode="json") for region in page.regions],
+        }
+        for page in pages
+    ]
+
+
+def _update_settings(document: ProjectDocument, assignments: list[str]) -> dict:
+    settings = document.project.settings
+    for assignment in assignments:
+        key, separator, raw_value = assignment.partition("=")
+        if not separator or not key:
+            raise ValueError(f"invalid setting {assignment!r}; expected KEY=JSON_VALUE")
+        if key not in type(settings).model_fields:
+            choices = ", ".join(sorted(type(settings).model_fields))
+            raise ValueError(f"unknown setting {key!r}; choices: {choices}")
+        try:
+            value = json.loads(raw_value)
+        except json.JSONDecodeError:
+            value = raw_value
+        setattr(settings, key, value)
+    if assignments:
+        document.save()
+    return settings.model_dump(mode="json")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -73,6 +172,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "schema":
             print(json.dumps(project_json_schema(), indent=2))
+            return 0
+        if args.command == "adapters":
+            print(json.dumps(_adapter_summary(), indent=2, ensure_ascii=False))
             return 0
         if args.command == "init":
             document = ProjectDocument.create(args.project, args.name)
@@ -98,6 +200,58 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 result = workflow.register_all()
                 print(json.dumps(asdict(result), indent=2, ensure_ascii=False))
+        elif args.command == "detect":
+            if args.page:
+                result = workflow.detect_page(
+                    args.page,
+                    adapter_id=args.detector,
+                    force=args.force,
+                )
+            else:
+                result = workflow.detect_all(
+                    adapter_id=args.detector,
+                    force=args.force,
+                )
+            print(json.dumps(asdict(result), indent=2, ensure_ascii=False))
+        elif args.command == "ocr":
+            if args.region and not args.page:
+                raise ValueError("--region requires --page")
+            if args.region:
+                options = {"adapter_id": args.adapter, "force": args.force}
+                if args.cross_check is not None:
+                    options["cross_check_adapter_id"] = args.cross_check
+                status = workflow.recognize_region(args.page, args.region, **options)
+                result = {"page": args.page, "region": args.region, "status": status.value}
+            elif args.page:
+                options = {"adapter_id": args.adapter, "force": args.force}
+                if args.cross_check is not None:
+                    options["cross_check_adapter_id"] = args.cross_check
+                result = asdict(workflow.recognize_page(args.page, **options))
+            else:
+                options = {"adapter_id": args.adapter, "force": args.force}
+                if args.cross_check is not None:
+                    options["cross_check_adapter_id"] = args.cross_check
+                result = asdict(workflow.recognize_all(**options))
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        elif args.command == "regions":
+            print(json.dumps(_regions(document, args.page), indent=2, ensure_ascii=False))
+        elif args.command == "set-text":
+            workflow.set_region_text(args.page, args.region, args.text, confirmed=True)
+            print(
+                json.dumps(
+                    {"page": args.page, "region": args.region, "status": "manual_confirmed"},
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+        elif args.command == "settings":
+            print(
+                json.dumps(
+                    _update_settings(document, args.set),
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
         elif args.command == "inspect":
             summary = _summary(document)
             if args.json:
@@ -106,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
                 for key, value in summary.items():
                     print(f"{key}: {value}")
         return 0
-    except (MangaLocalizationError, RegistrationError) as exc:
+    except (MangaLocalizationError, RegistrationError, KeyError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

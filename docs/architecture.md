@@ -1,97 +1,170 @@
-# M0/M1 architecture
+# M0-M2 architecture
 
 ## Scope
 
-Version 0.1.0 implements only the durable project foundation and the Original/Clean pairing and
-registration path. It deliberately has no OCR, translator, validation, layout, renderer, or
-export implementation. This keeps the M0/M1 acceptance surface measurable and prevents early
-provider coupling.
+Version 0.2.0 implements the durable project foundation, Original/Clean pairing and registration,
+plus manga text detection and adapter-based Japanese OCR review. It deliberately has no panel
+reading order, context, translation, validation, Chinese layout, renderer, or export code.
+
+The core remains local-first and provider-neutral. A model produces structured data only; no AI
+component writes pixels or edits the user's source images.
+
+## Dependency direction
+
+```mermaid
+flowchart TD
+    UI["gui / cli"] --> WF["workflow.py"]
+    WF --> PAIR["pairing / registration"]
+    WF --> DET["detection.py"]
+    WF --> OCR["ocr.py"]
+    DET --> API["adapters/contracts.py"]
+    OCR --> API
+    API --> REG["adapters/registry.py"]
+    REG --> BUILTIN["built-in / optional adapters"]
+    WF --> DATA["Pydantic models + persistence"]
+```
+
+Lower layers never import GUI widgets. Adapter implementations do not receive a `ProjectDocument`
+and therefore cannot silently mutate project state. Orchestration validates and normalises their
+output before persistence.
 
 ## Module boundaries
 
 | Module | Responsibility | Must not do |
 |---|---|---|
-| `models.py` | Versioned Pydantic data and stable IDs | Read images or invoke GUI |
+| `models.py` | Versioned provider-neutral Pydantic data and stable IDs | Read images or invoke GUI |
+| `migrations.py` | Explicit one-version-at-a-time JSON migrations | Guess schema from app version |
 | `persistence.py` | Atomic JSON save/load and portable paths | Perform workflow stages |
-| `imaging.py` | Image decoding, metadata, pHash primitives | Choose page pairs |
-| `pairing.py` | Folder import, staged one-to-one pairing, manual override | Modify source images |
+| `invalidation.py` | Shared stale-state transition for retained M2 data | Delete prior region text/masks |
+| `pairing.py` | Import, staged one-to-one pairing, manual override | Modify source images |
 | `registration.py` | Source→Clean feature transforms and coordinate mapping | Persist project state |
-| `workflow.py` | Transaction-like operations shared by GUI/CLI | Contain widget logic |
-| `gui/` | Review UI and QUndoStack commands | Reimplement core algorithms |
-| `cli.py` | Headless automation | Diverge from GUI behavior |
+| `adapters/contracts.py` | Minimal detector/OCR request and result types | Know about project storage |
+| `adapters/registry.py` | Central IDs, factories and availability checks | Instantiate every model at startup |
+| `adapters/detectors/` | Concrete text-region proposals | Assign permanent IDs or write files |
+| `adapters/ocr/` | Concrete text recognition | Trust or persist its own output |
+| `detection.py` | Alignment, fingerprint, ID reconciliation, mask persistence | Contain detector-specific math |
+| `ocr.py` | Crop, fingerprint, cross-check, statuses, manual protection | Contain GUI logic |
+| `workflow.py` | Failure-isolated operations shared by GUI/CLI | Contain widgets or provider APIs |
+| `gui/m2_panel.py` | Display/edit regions and choose adapters | Run OpenCV or model inference itself |
 
-## Durable state
+## Durable schema 2.0
 
-`project.json` is validated before use. Writes go to a sibling temporary file followed by an
-atomic replace. Every page receives a deterministic UUIDv5-derived ID on first import, and
-re-import preserves the existing object when the source path remains present.
+`project.json` is validated before use. Writes go to a sibling temporary file followed by atomic
+replace. Schema version is distinct from application version. `migrations.py` currently contains
+the explicit `1.0 → 2.0` migration; an old project is migrated in memory on load and written as
+2.0 on the next save.
 
-Image paths under the project directory are stored relatively; external paths stay absolute.
-The schema version is distinct from the application version so migrations can be introduced
-without guessing.
+Every page keeps independent pairing, registration, detection, and OCR records. Every text region
+stores:
 
-Each page has separate pairing and registration state. The shared status vocabulary is:
+- permanent `page_<token>_region_<counter>` ID;
+- Source bbox and transformed Clean bbox;
+- content-addressed local mask path in `cache/detection/<page>/<region>-<fingerprints>.png`;
+- orientation plus orientation/detection confidence;
+- detector/OCR IDs and versions, content fingerprints, statuses, text and warnings;
+- active/archived state, timestamps and optional cross-check output.
 
-```text
-pending / success / warning / failed / needs_review / manual_confirmed
-```
+The numeric per-page counter only increases. Detection reruns greedily match new proposals to old
+active regions by bbox IoU. A matched region retains its ID. Unmatched old regions become archived
+and retain their data; they are never silently reassigned or deleted.
 
-This is intentionally richer than a Boolean `done` flag.
+## Pairing and registration
 
-## Pairing algorithm
+Pairing remains one-to-one:
 
-Pairing is one-to-one. A Clean page cannot be silently assigned twice.
+1. Exact relative path, filename, then normalised stem.
+2. 64-bit DCT perceptual hash.
+3. ORB matching and RANSAC inlier score for remaining candidates.
+4. Low-confidence/unmatched pages become `needs_review`.
+5. Manual pairing is `manual_confirmed` and is undoable.
 
-1. Exact relative path, exact filename, then normalized stem.
-2. 64-bit DCT perceptual hash for visually similar renamed pages.
-3. ORB descriptor matching plus RANSAC inlier scoring for remaining candidates.
-4. Low-confidence or unmatched pages become `needs_review` instead of aborting the volume.
-5. A manual choice is `manual_confirmed`, invalidates old registration, and survives later
-   automatic pairing runs.
+Registration persists a 3×3 matrix mapping **Original/Source coordinates to Clean coordinates**.
+SIFT is preferred and ORB is the fallback. Affine and homography candidates use RANSAC; the simpler
+affine model wins when its inlier count/error are comparable. Counts, inliers, median reprojection
+error and warnings remain inspectable in JSON.
 
-The feature fallback evaluates only the five best pHash candidates per remaining source page.
-This bounds the expensive stage for large books while still considering visually plausible
-matches.
+Original reload, pairing changes, or registration changes invalidate downstream run fingerprints.
+Existing regions and manually confirmed text remain visible, while geometry becomes review-only
+and automatic OCR is downgraded until detection/OCR runs again.
 
-## Registration algorithm
+## M2 detector
 
-The persisted 3×3 matrix always maps **Original/Source coordinates to Clean coordinates**.
+The built-in `original_clean_diff` adapter is deliberately small and readable:
 
-1. Convert to grayscale, optionally downscale for feature extraction, and equalize contrast.
-2. Extract SIFT descriptors; retry the page with ORB if SIFT cannot produce a stable result.
-3. Apply a ratio test to descriptor matches.
-4. Estimate both partial affine and homography candidates with RANSAC.
-5. Prefer the simpler affine model when its inlier count and error are comparable; otherwise use
-   the homography.
-6. Store method, transform kind, match/inlier counts, median reprojection error, matrix, sizes,
-   status, and warning.
+1. Warp Clean into Source space using the inverse persisted matrix.
+2. Compute a blurred absolute difference inside the valid registration footprint.
+3. Threshold, remove tiny connected components and group nearby glyph changes.
+4. Reject implausibly small/large regions.
+5. Estimate orientation from anisotropic component grouping with an aspect-ratio fallback.
+6. Return proposals and full-page binary masks to the orchestrator.
 
-`transform_bbox` maps all four corners before constructing the Clean axis-aligned bounding box.
-This is required for later rotated or projective mappings.
+This uses the project's unique Original/Clean premise and works without model weights. Parameters
+live in `ProjectSettings` (`detection_diff_threshold`, component/region area, grouping gap, padding,
+and match IoU) and are visible/editable in `project.json`.
 
-## Failure isolation and recovery
+`comic-text-detector` was evaluated because the development plan names it, but its repository is
+GPL-3.0. No code, imports, weights, or derivative adapter are distributed in this MIT project.
+An out-of-process integration can be considered later after a separate license/design review.
 
-- Batch registration catches `RegistrationError` per page and continues.
-- Pairing and registration warnings live on the affected page.
-- Every workflow mutation saves the document, so a restart does not force recomputation.
-- Manual pairing is the first concrete QUndoStack command. The stack is an infrastructure seam
-  for future editable region/layout commands.
-- No user image is overwritten. M0/M1 only reads image files.
+## M2 OCR trust boundary
 
-## Future adapter seams
+`MangaOCRAdapter` imports `manga_ocr` lazily, so opening the GUI, running detection, or using manual
+entry does not load PyTorch. The optional extra is installed with `pip install -e ".[ocr]"`; its
+model is downloaded by upstream on first use and is not kept in this repository.
 
-M2 and later must add OCR, detector, translator, quality estimator, layout, and renderer modules
-without putting provider-specific fields in the M0/M1 project/controller core. Model output must
-be schema-validated structured data. A deterministic renderer—not an LLM—will eventually write
-localized pages.
+The orchestrator never assumes OCR is correct:
 
-## Key decisions
+- empty output → `review_required`;
+- low confidence or adapter warnings → `warning`;
+- optional secondary-adapter disagreement below the configured similarity → `review_required`;
+- adapter exception → `failed` on that region only;
+- user-reviewed text → `manual_confirmed`.
 
-| Decision | Reason |
-|---|---|
-| JSON before SQLite | Human-inspectable MVP state and simple recovery |
-| Pydantic v2 | Runtime validation and generated JSON Schema |
-| 3×3 matrix for every transform | One downstream coordinate API for affine and homography |
-| SIFT then ORB | Accuracy first, broadly available fallback |
-| Synthetic test pages | Reproducible, redistributable, no manga copyright risk |
-| Single-file Windows build | Direct double-click path for non-developers |
+Ordinary OCR runs do not overwrite `manual_confirmed` text. An explicit force run is required.
+Cross-check text is stored separately; adapter-private response objects are not persisted.
+
+## Cache and failure isolation
+
+Detection fingerprints include Original/Clean SHA-256, registration matrix, adapter ID/version and
+settings. OCR fingerprints include crop bytes, bbox/orientation, adapter versions, cross-check
+choice and threshold. Matching fingerprints reuse persisted output.
+
+- Every region OCR mutation is saved immediately.
+- Batch detection records a failed run on one page and continues.
+- Batch OCR records a failed region and continues through the page and volume.
+- A detector failure leaves previous regions untouched.
+- New masks use content-addressed filenames, so a partial failed run cannot overwrite the masks
+  still referenced by the last valid page state; unreferenced files are safe rebuildable cache.
+- Source/Clean files are read-only; cache files are separate and reproducible.
+
+## GUI separation
+
+`ImageView` owns only image display, zoom/pan and selectable overlays. `M2Panel` owns only adapter
+selectors, region list and editable source text. `MainWindow` translates signals into
+`ProjectWorkflow` calls. `EditRegionTextCommand` uses the existing `QUndoStack` and delegates the
+actual state mutation to `ocr.set_region_text`.
+
+The synchronous service API also supports CLI and tests. Long model calls can later move to a Qt
+worker without changing detector/OCR contracts or project data.
+
+## Adding an adapter
+
+1. Implement `TextDetectorAdapter` or `OCRAdapter` from `adapters/contracts.py`.
+2. Return only `DetectionProposal` or `OCRResult`; raise a recoverable exception on failure.
+3. Add metadata, a lazy factory and an availability check in `adapters/registry.py`.
+4. Add unit tests using a synthetic request and update `THIRD_PARTY_LICENSES.md`.
+
+No core model, workflow branch, GUI widget, or schema migration should be required merely to change
+a provider.
+
+## Packaging decision
+
+The release EXE stays lightweight and contains the built-in detector plus manual OCR review. The
+full source installer adds `manga-ocr`, PyTorch and Transformers; upstream downloads the ~400 MB
+model on first use. This avoids hiding a very large ML stack in the normal Windows download while
+keeping full OCR one double-click away.
+
+## Next gate
+
+M3 (panels, bubbles and Japanese reading order) must not begin until the M2 acceptance report has
+been reviewed and the user explicitly authorises the next milestone.

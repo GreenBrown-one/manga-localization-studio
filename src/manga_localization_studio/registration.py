@@ -76,7 +76,9 @@ def _good_matches(source: _FeatureSet, clean: _FeatureSet) -> list:
 
 def _original_points(features: _FeatureSet, matches: list, query: bool) -> np.ndarray:
     indices = [item.queryIdx if query else item.trainIdx for item in matches]
-    return np.float64([features.keypoints[index].pt for index in indices]) / features.coordinate_scale
+    return (
+        np.float64([features.keypoints[index].pt for index in indices]) / features.coordinate_scale
+    )
 
 
 def _reprojection_error(
@@ -93,7 +95,9 @@ def _reprojection_error(
     return float(np.median(selected))
 
 
-def _estimate_affine(source_points: np.ndarray, clean_points: np.ndarray) -> _TransformCandidate | None:
+def _estimate_affine(
+    source_points: np.ndarray, clean_points: np.ndarray
+) -> _TransformCandidate | None:
     matrix, mask = cv2.estimateAffinePartial2D(
         source_points,
         clean_points,
@@ -115,7 +119,9 @@ def _estimate_affine(source_points: np.ndarray, clean_points: np.ndarray) -> _Tr
     )
 
 
-def _estimate_homography(source_points: np.ndarray, clean_points: np.ndarray) -> _TransformCandidate | None:
+def _estimate_homography(
+    source_points: np.ndarray, clean_points: np.ndarray
+) -> _TransformCandidate | None:
     if len(source_points) < 8:
         return None
     matrix, mask = cv2.findHomography(

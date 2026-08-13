@@ -8,15 +8,19 @@ import pytest
 from conftest import add_source_text, synthetic_page, write_png
 
 from manga_localization_studio.errors import PairingError
-from manga_localization_studio.models import PairingMethod, ProcessingStatus
+from manga_localization_studio.models import (
+    BoundingBox,
+    OCRStatus,
+    PairingMethod,
+    ProcessingStatus,
+    TextRegion,
+)
 from manga_localization_studio.pairing import manual_pair
 from manga_localization_studio.persistence import ProjectDocument
 from manga_localization_studio.workflow import ProjectWorkflow
 
 
-def test_filename_pairing_is_one_to_one(
-    tmp_path: Path, paired_folders: tuple[Path, Path]
-) -> None:
+def test_filename_pairing_is_one_to_one(tmp_path: Path, paired_folders: tuple[Path, Path]) -> None:
     original, clean = paired_folders
     document = ProjectDocument.create(tmp_path / "project.json", "Filename")
     workflow = ProjectWorkflow(document)
@@ -136,3 +140,39 @@ def test_unmatched_page_is_reviewable_not_fatal(tmp_path: Path) -> None:
     assert summary.paired == 1
     assert summary.unpaired == 1
     assert summary.needs_review == 1
+
+
+def test_reloading_moved_original_preserves_ids_and_marks_m2_stale(
+    tmp_path: Path, paired_folders: tuple[Path, Path]
+) -> None:
+    original, clean = paired_folders
+    document = ProjectDocument.create(tmp_path / "project.json", "Moved Original")
+    workflow = ProjectWorkflow(document)
+    workflow.load_original(original)
+    workflow.load_clean(clean)
+    workflow.pair()
+    page = document.project.pages[0]
+    region = TextRegion(
+        id=page.allocate_region_id(),
+        source_bbox=BoundingBox(x1=10, y1=10, x2=50, y2=50),
+        detection_status=ProcessingStatus.SUCCESS,
+        source_text="確認前の OCR",
+        ocr_status=OCRStatus.OK,
+        ocr_input_hash="old-fingerprint",
+    )
+    page.regions.append(region)
+    original_id = page.id
+
+    moved = tmp_path / "moved-original"
+    for source_path in sorted(original.glob("*.png")):
+        image = cv2.imread(str(source_path), cv2.IMREAD_UNCHANGED)
+        write_png(moved / source_path.name, image)
+
+    workflow.load_original(moved)
+
+    restored = document.project.page_by_id(original_id)
+    assert document.resolve_path(restored.source_path).parent == moved.resolve()
+    assert restored.regions[0].id == region.id
+    assert restored.regions[0].detection_status is ProcessingStatus.NEEDS_REVIEW
+    assert restored.regions[0].ocr_status is OCRStatus.WARNING
+    assert restored.regions[0].ocr_input_hash is None

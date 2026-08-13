@@ -15,7 +15,14 @@ if not exist ".venv\Scripts\python.exe" (
 
 call ".venv\Scripts\activate.bat"
 python -m pip install --upgrade pip
-python -m pip install -c requirements-tested.txt -e .
+rem Install the universal CPU build first so pip does not pull a multi-gigabyte CUDA stack.
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+if errorlevel 1 (
+  echo PyTorch CPU installation failed. See the error above.
+  pause
+  exit /b 1
+)
+python -m pip install -c requirements-tested.txt -e ".[ocr]"
 if errorlevel 1 (
   echo Installation failed. See the error above.
   pause

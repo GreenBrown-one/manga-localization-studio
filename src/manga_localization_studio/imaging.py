@@ -28,7 +28,11 @@ def list_images(folder: Path | str, *, recursive: bool = True) -> list[Path]:
         raise ImageLoadError(f"Image folder does not exist: {root}")
     iterator = root.rglob("*") if recursive else root.glob("*")
     return sorted(
-        (path for path in iterator if path.is_file() and path.suffix.casefold() in SUPPORTED_IMAGE_EXTENSIONS),
+        (
+            path
+            for path in iterator
+            if path.is_file() and path.suffix.casefold() in SUPPORTED_IMAGE_EXTENSIONS
+        ),
         key=lambda path: path.relative_to(root).as_posix().casefold(),
     )
 

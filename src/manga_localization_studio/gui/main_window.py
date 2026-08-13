@@ -22,18 +22,21 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSplitter,
     QStatusBar,
+    QTabWidget,
     QToolBar,
     QVBoxLayout,
     QWidget,
 )
 
+from ..adapters import default_registry
 from ..errors import MangaLocalizationError, RegistrationError
 from ..imaging import list_images
 from ..models import APP_VERSION, ProcessingStatus
 from ..persistence import ProjectDocument
 from ..workflow import ProjectWorkflow
-from .commands import ManualPairCommand
+from .commands import EditRegionTextCommand, ManualPairCommand
 from .image_view import ImageView
+from .m2_panel import M2Panel
 
 LOGGER = logging.getLogger("manga_localization_studio.gui")
 
@@ -89,6 +92,15 @@ class MainWindow(QMainWindow):
         self.register_all_action = QAction("配准全部", self)
         self.register_all_action.triggered.connect(self.register_all_pages)
 
+        self.detect_action = QAction("检测当前页文字", self)
+        self.detect_action.triggered.connect(self.detect_current_page)
+        self.detect_all_action = QAction("检测全部文字", self)
+        self.detect_all_action.triggered.connect(self.detect_all_pages)
+        self.ocr_action = QAction("OCR 当前页", self)
+        self.ocr_action.triggered.connect(self.recognize_current_page)
+        self.ocr_all_action = QAction("OCR 全部", self)
+        self.ocr_all_action.triggered.connect(self.recognize_all_pages)
+
         self.undo_action = self.undo_stack.createUndoAction(self, "撤销")
         self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
         self.redo_action = self.undo_stack.createRedoAction(self, "重做")
@@ -112,6 +124,15 @@ class MainWindow(QMainWindow):
                 self.register_all_action,
             ]
         )
+        m2_menu = self.menuBar().addMenu("M2 检测 / OCR")
+        m2_menu.addActions(
+            [
+                self.detect_action,
+                self.detect_all_action,
+                self.ocr_action,
+                self.ocr_all_action,
+            ]
+        )
         help_menu = self.menuBar().addMenu("帮助")
         help_menu.addAction(self.about_action)
 
@@ -126,6 +147,8 @@ class MainWindow(QMainWindow):
                 self.clean_action,
                 self.pair_action,
                 self.register_action,
+                self.detect_action,
+                self.ocr_action,
             ]
         )
         self.addToolBar(toolbar)
@@ -138,7 +161,10 @@ class MainWindow(QMainWindow):
         self.original_view = ImageView()
         self.clean_view = ImageView()
         preview_layout = QHBoxLayout()
-        for title, view in (("Original（有字版）", self.original_view), ("Clean（无字版）", self.clean_view)):
+        for title, view in (
+            ("Original（有字版）", self.original_view),
+            ("Clean（无字版）", self.clean_view),
+        ):
             column = QVBoxLayout()
             label = QLabel(title)
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -148,9 +174,8 @@ class MainWindow(QMainWindow):
         preview = QWidget()
         preview.setLayout(preview_layout)
 
-        details = QWidget()
-        details.setMinimumWidth(320)
-        details_layout = QVBoxLayout(details)
+        page_details = QWidget()
+        details_layout = QVBoxLayout(page_details)
         info_group = QGroupBox("页面状态")
         info_form = QFormLayout(info_group)
         self.page_id_label = QLabel("—")
@@ -177,16 +202,18 @@ class MainWindow(QMainWindow):
         manual_group = QGroupBox("人工修正配对")
         manual_layout = QVBoxLayout(manual_group)
         self.clean_combo = QComboBox()
-        self.clean_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.clean_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
         self.manual_pair_button = QPushButton("确认当前 Clean 页面")
         self.manual_pair_button.clicked.connect(self.apply_manual_pair)
         manual_layout.addWidget(self.clean_combo)
         manual_layout.addWidget(self.manual_pair_button)
 
         self.phase_label = QLabel(
-            "当前公开版本：M0 + M1\n"
-            "已提供项目管理、页面配对和图像配准。\n"
-            "OCR、翻译和排版尚未实现。"
+            "当前公开版本：M0 + M1 + M2\n"
+            "已提供项目管理、页面配对、图像配准、文字检测与日文 OCR 校对。\n"
+            "翻译、阅读顺序、排版和导出尚未实现。"
         )
         self.phase_label.setWordWrap(True)
         self.phase_label.setStyleSheet("padding: 10px; background: #edf4ff; color: #204a87")
@@ -196,14 +223,29 @@ class MainWindow(QMainWindow):
         details_layout.addWidget(self.phase_label)
         details_layout.addStretch(1)
 
+        self.m2_panel = M2Panel(default_registry)
+        self.m2_panel.detect_current_requested.connect(self.detect_current_page)
+        self.m2_panel.detect_all_requested.connect(self.detect_all_pages)
+        self.m2_panel.ocr_region_requested.connect(self.recognize_current_region)
+        self.m2_panel.ocr_page_requested.connect(self.recognize_current_page)
+        self.m2_panel.ocr_all_requested.connect(self.recognize_all_pages)
+        self.m2_panel.region_selected.connect(self.original_view.select_region)
+        self.m2_panel.text_confirmed.connect(self.confirm_region_text)
+        self.original_view.region_selected.connect(self.m2_panel.select_region)
+
+        self.details_tabs = QTabWidget()
+        self.details_tabs.setMinimumWidth(380)
+        self.details_tabs.addTab(page_details, "页面 / M1")
+        self.details_tabs.addTab(self.m2_panel, "文字 / M2")
+
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self.page_list)
         splitter.addWidget(preview)
-        splitter.addWidget(details)
+        splitter.addWidget(self.details_tabs)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setStretchFactor(2, 0)
-        splitter.setSizes([250, 850, 340])
+        splitter.setSizes([250, 810, 380])
         self.setCentralWidget(splitter)
 
     def _set_project_actions_enabled(self, enabled: bool) -> None:
@@ -214,9 +256,14 @@ class MainWindow(QMainWindow):
             self.pair_action,
             self.register_action,
             self.register_all_action,
+            self.detect_action,
+            self.detect_all_action,
+            self.ocr_action,
+            self.ocr_all_action,
         ):
             action.setEnabled(enabled)
         self.manual_pair_button.setEnabled(enabled)
+        self.m2_panel.setEnabled(enabled)
 
     def _require_document(self) -> tuple[ProjectDocument, ProjectWorkflow] | None:
         if self.document is None or self.workflow is None:
@@ -385,6 +432,180 @@ class MainWindow(QMainWindow):
             "单页失败不会中止或回滚其他页面。",
         )
 
+    def detect_current_page(self) -> None:
+        required = self._require_document()
+        page_id = self._current_page_id()
+        if required is None or page_id is None:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = required[1].detect_page(
+                page_id,
+                adapter_id=self.m2_panel.detector_id,
+            )
+            self.refresh_all(select_page_id=page_id)
+            self.details_tabs.setCurrentWidget(self.m2_panel)
+            self.statusBar().showMessage(
+                f"文字检测完成：{result.active_regions} 个区域 / {result.status.value}",
+                6000,
+            )
+        except (MangaLocalizationError, ValueError) as exc:
+            self.refresh_all(select_page_id=page_id)
+            self._show_error("文字检测失败；请先确认页面已配准", exc)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def detect_all_pages(self) -> None:
+        required = self._require_document()
+        if required is None:
+            return
+        total = len(required[0].project.pages)
+        if total == 0:
+            QMessageBox.information(self, "没有页面", "请先载入 Original 并完成配准。")
+            return
+        dialog = QProgressDialog("正在检测文字区域…", "取消", 0, total, self)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(0)
+
+        def progress(index: int, count: int, page_id: str) -> bool:
+            dialog.setMaximum(count)
+            dialog.setValue(index - 1)
+            dialog.setLabelText(f"正在检测 {index}/{count}：{page_id}")
+            QApplication.processEvents()
+            return not dialog.wasCanceled()
+
+        try:
+            summary = required[1].detect_all(
+                adapter_id=self.m2_panel.detector_id,
+                progress=progress,
+            )
+            dialog.setValue(summary.attempted)
+            self.refresh_all()
+            self.details_tabs.setCurrentWidget(self.m2_panel)
+            QMessageBox.information(
+                self,
+                "批量文字检测结束",
+                f"尝试 {summary.attempted} 页：新处理 {summary.processed}，"
+                f"缓存 {summary.cached}，需复核 {summary.needs_review}，失败 {summary.failed}。\n"
+                f"当前有效文字区域 {summary.active_regions} 个。单页失败不会中止整卷。",
+            )
+        except (MangaLocalizationError, ValueError) as exc:
+            self._show_error("无法开始批量文字检测", exc)
+
+    def recognize_current_region(self) -> None:
+        required = self._require_document()
+        page_id = self._current_page_id()
+        region_id = self.m2_panel.current_region_id
+        if required is None or page_id is None or region_id is None:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self.statusBar().showMessage("正在运行 OCR；首次使用 Manga OCR 会下载约 400 MB 模型…")
+        QApplication.processEvents()
+        try:
+            status = required[1].recognize_region(
+                page_id,
+                region_id,
+                adapter_id=self.m2_panel.ocr_id,
+                cross_check_adapter_id=self.m2_panel.cross_check_id,
+            )
+            self.refresh_all(select_page_id=page_id)
+            self.m2_panel.select_region(region_id)
+            self.statusBar().showMessage(f"OCR 完成：{status.value}", 6000)
+        except (MangaLocalizationError, ValueError) as exc:
+            self.refresh_all(select_page_id=page_id)
+            self._show_error("OCR 无法运行", exc)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def recognize_current_page(self) -> None:
+        required = self._require_document()
+        page_id = self._current_page_id()
+        if required is None or page_id is None:
+            return
+        page = required[0].project.page_by_id(page_id)
+        if not page.active_regions():
+            QMessageBox.information(self, "没有文字区域", "请先对当前页运行文字检测。")
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self.statusBar().showMessage("正在识别当前页；首次使用可能需要下载 OCR 模型…")
+        QApplication.processEvents()
+        try:
+            summary = required[1].recognize_page(
+                page_id,
+                adapter_id=self.m2_panel.ocr_id,
+                cross_check_adapter_id=self.m2_panel.cross_check_id,
+            )
+            self.refresh_all(select_page_id=page_id)
+            QMessageBox.information(
+                self,
+                "当前页 OCR 结束",
+                f"区域 {summary.attempted}：OK {summary.ok}，警告 {summary.warnings}，"
+                f"需复核 {summary.review_required}，失败 {summary.failed}，缓存 {summary.cached}。",
+            )
+        except (MangaLocalizationError, ValueError) as exc:
+            self.refresh_all(select_page_id=page_id)
+            self._show_error("OCR 无法运行", exc)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def recognize_all_pages(self) -> None:
+        required = self._require_document()
+        if required is None:
+            return
+        pages = [page for page in required[0].project.pages if page.active_regions()]
+        if not pages:
+            QMessageBox.information(self, "没有文字区域", "请先运行文字检测。")
+            return
+        dialog = QProgressDialog("正在运行日文 OCR…", "取消", 0, len(pages), self)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(0)
+
+        def progress(index: int, count: int, page_id: str) -> bool:
+            dialog.setMaximum(count)
+            dialog.setValue(index - 1)
+            dialog.setLabelText(f"正在 OCR {index}/{count}：{page_id}")
+            QApplication.processEvents()
+            return not dialog.wasCanceled()
+
+        try:
+            summary = required[1].recognize_all(
+                adapter_id=self.m2_panel.ocr_id,
+                cross_check_adapter_id=self.m2_panel.cross_check_id,
+                progress=progress,
+            )
+            dialog.setValue(summary.pages_attempted)
+            self.refresh_all()
+            QMessageBox.information(
+                self,
+                "批量 OCR 结束",
+                f"页面 {summary.pages_attempted}，区域 {summary.regions_attempted}："
+                f"OK {summary.ok}，警告 {summary.warnings}，需复核 {summary.review_required}，"
+                f"失败 {summary.failed}，缓存 {summary.cached}。\n"
+                "单区域失败不会中止整卷；OCR 文本仍应人工检查。",
+            )
+        except (MangaLocalizationError, ValueError) as exc:
+            self._show_error("无法开始批量 OCR", exc)
+
+    def confirm_region_text(self, region_id: str, text: str) -> None:
+        required = self._require_document()
+        page_id = self._current_page_id()
+        if required is None or page_id is None:
+            return
+        try:
+            self.undo_stack.push(
+                EditRegionTextCommand(
+                    required[0],
+                    page_id,
+                    region_id,
+                    text,
+                    lambda: self.refresh_all(select_page_id=page_id),
+                )
+            )
+            self.m2_panel.select_region(region_id)
+            self.statusBar().showMessage("日文 OCR 文本已人工确认", 5000)
+        except (MangaLocalizationError, KeyError, ValueError) as exc:
+            self._show_error("无法保存校对文本", exc)
+
     def apply_manual_pair(self) -> None:
         required = self._require_document()
         page_id = self._current_page_id()
@@ -406,14 +627,19 @@ class MainWindow(QMainWindow):
         if self.document is not None:
             for index, page in enumerate(self.document.project.pages, start=1):
                 registration_symbol = "R" if page.registration is not None else "·"
+                region_count = len(page.active_regions())
+                text_symbol = f"T{region_count}" if region_count else "T·"
                 item = QListWidgetItem(
                     f"{STATUS_SYMBOL[page.pairing_status]} {index:04d}  {registration_symbol}  "
+                    f"{text_symbol}  "
                     f"{Path(page.source_path).name}"
                 )
                 item.setData(Qt.ItemDataRole.UserRole, page.id)
                 item.setToolTip(
                     f"配对：{page.pairing_method.value} / {page.pairing_confidence:.1%}\n"
-                    f"配准：{page.registration.status.value if page.registration else '未运行'}"
+                    f"配准：{page.registration.status.value if page.registration else '未运行'}\n"
+                    f"文字区域：{region_count}\n"
+                    f"OCR：{page.ocr_run.status.value if page.ocr_run else '未运行'}"
                 )
                 self.page_list.addItem(item)
         self.page_list.blockSignals(False)
@@ -439,9 +665,7 @@ class MainWindow(QMainWindow):
         if root is None or not root.is_dir():
             return
         try:
-            for path in list_images(
-                root, recursive=self.document.project.settings.recurse_folders
-            ):
+            for path in list_images(root, recursive=self.document.project.settings.recurse_folders):
                 self.clean_combo.addItem(path.relative_to(root).as_posix(), str(path))
         except MangaLocalizationError:
             return
@@ -460,6 +684,7 @@ class MainWindow(QMainWindow):
         if self.document is None or page_id is None:
             self.original_view.set_image(None)
             self.clean_view.set_image(None)
+            self.m2_panel.set_page(None)
             for label in (
                 self.page_id_label,
                 self.source_label,
@@ -476,12 +701,18 @@ class MainWindow(QMainWindow):
         clean_path = self.document.resolve_path(page.clean_path)
         self.original_view.set_image(source_path)
         self.clean_view.set_image(clean_path)
+        self.original_view.set_regions(page.active_regions())
+        settings = self.document.project.settings
+        self.m2_panel.set_page(
+            page,
+            detector_id=settings.detector_adapter_id,
+            ocr_id=settings.ocr_adapter_id,
+            cross_check_id=settings.cross_check_ocr_adapter_id,
+        )
         self.page_id_label.setText(page.id)
         self.source_label.setText(page.source_path)
         self.clean_label.setText(page.clean_path or "未配对")
-        self.pair_method_label.setText(
-            f"{page.pairing_method.value} / {page.pairing_status.value}"
-        )
+        self.pair_method_label.setText(f"{page.pairing_method.value} / {page.pairing_status.value}")
         self.confidence_label.setText(f"{page.pairing_confidence:.1%}")
         if page.registration is None:
             self.registration_label.setText("未运行")
@@ -509,9 +740,10 @@ class MainWindow(QMainWindow):
             self,
             "关于 Manga Localization Studio",
             f"Manga Localization Studio {APP_VERSION}\n\n"
-            "本地优先的漫画本地化工作流。当前版本严格完成 M0 + M1：\n"
-            "项目持久化、Original/Clean 页面配对、特征配准和人工复核。\n\n"
-            "本版本不包含 OCR、翻译、排版或图片导出。",
+            "本地优先的漫画本地化工作流。当前版本完成 M0 + M1 + M2：\n"
+            "项目持久化、Original/Clean 页面配对、特征配准、文字检测、\n"
+            "可替换日文 OCR 与人工复核。\n\n"
+            "本版本不包含翻译、阅读顺序、中文排版或图片导出。",
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802

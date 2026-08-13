@@ -63,15 +63,20 @@ jobs:
             exit 0
           }
           @"
-          First public M0/M1 release of Manga Localization Studio.
+          M0-M2 release of Manga Localization Studio.
 
           Included: project persistence, Original/Clean page pairing, manual correction,
-          SIFT/ORB + RANSAC registration, synthetic sample project, and Windows desktop app.
+          SIFT/ORB + RANSAC registration, model-free Original/Clean text detection,
+          permanent region IDs, OCR review UI, manual transcription, and adapter architecture.
 
-          Not included yet: OCR, translation, layout, rendering, or localized export (M2-M8).
+          The lightweight Windows EXE does not bundle the ~400 MB Manga OCR model stack.
+          For automatic Japanese OCR, use the source package's install_and_run.bat; it installs
+          the optional Apache-2.0 manga-ocr adapter and downloads its model on first use.
+
+          Not included yet: translation, reading order, Chinese layout, rendering, or export (M3-M8).
           "@ | Set-Content -Path release-notes.md -Encoding utf8
           gh release create $releaseTag `
             dist/MangaLocalizationStudio-Windows-x64.zip `
             --target $env:GITHUB_SHA `
-            --title "Manga Localization Studio $releaseTag (M0/M1)" `
+            --title "Manga Localization Studio $releaseTag (M0-M2)" `
             --notes-file release-notes.md

@@ -1,0 +1,36 @@
+{
+  "app_version": "0.2.0",
+  "environment": {
+    "python": "3.12.13",
+    "opencv": "4.14.0",
+    "numpy": "2.5.2",
+    "platform": "Linux-6.18.35-x86_64-with-glibc2.39"
+  },
+  "pages": 12,
+  "first_run": {
+    "seconds": 0.129,
+    "processed": 12,
+    "failed": 0,
+    "regions": 12
+  },
+  "detection": {
+    "recall_at_iou_0_50": 1.0,
+    "mean_best_iou": 0.7655,
+    "orientation_accuracy": 1.0
+  },
+  "cache": {
+    "seconds": 0.0014,
+    "page_hits": 12,
+    "hit_rate": 1.0
+  },
+  "forced_rerun": {
+    "processed": 12,
+    "stable_id_pages": 12,
+    "stable_id_rate": 1.0
+  },
+  "failure_isolation": {
+    "attempted": 12,
+    "failed": 1,
+    "other_pages_processed": 11
+  }
+}

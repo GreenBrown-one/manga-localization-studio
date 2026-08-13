@@ -17,6 +17,7 @@ from .imaging import (
     read_image,
     same_aspect_ratio,
 )
+from .invalidation import invalidate_m2
 from .models import (
     Page,
     PairingMethod,
@@ -56,16 +57,21 @@ def import_original_folder(document: ProjectDocument, folder: Path | str) -> int
         str(document.resolve_path(page.source_path)).casefold(): page
         for page in document.project.pages
     }
+    existing_by_id = {page.id: page for page in document.project.pages}
     imported: list[Page] = []
     for image_path in images:
         key = str(image_path).casefold()
-        if key in existing:
-            page = existing[key]
+        relative_key = image_path.relative_to(root).as_posix()
+        candidate_id = make_page_id(document.project.id, relative_key)
+        if key in existing or candidate_id in existing_by_id:
+            page = existing[key] if key in existing else existing_by_id[candidate_id]
+            invalidate_m2(page, "Original was reloaded")
+            page.registration = None
+            page.source_path = document.store_path(image_path)
             page.source_size = image_size(image_path)
         else:
-            relative_key = image_path.relative_to(root).as_posix()
             page = Page(
-                id=make_page_id(document.project.id, relative_key),
+                id=candidate_id,
                 source_path=document.store_path(image_path),
                 source_size=image_size(image_path),
             )
@@ -88,6 +94,7 @@ def set_clean_folder(document: ProjectDocument, folder: Path | str) -> int:
         resolved = document.resolve_path(page.clean_path)
         if resolved is None or str(resolved).casefold() in available:
             continue
+        invalidate_m2(page, "pairing changed")
         page.registration = None
         page.pairing_method = PairingMethod.UNPAIRED
         page.clean_path = None
@@ -107,7 +114,10 @@ def _normalized_stem(path: Path) -> str:
     return "".join(character for character in stem if character.isalnum())
 
 
-def _assign(page: Page, clean_path: Path, document: ProjectDocument, candidate: PairingCandidate) -> None:
+def _assign(
+    page: Page, clean_path: Path, document: ProjectDocument, candidate: PairingCandidate
+) -> None:
+    invalidate_m2(page, "pairing changed")
     page.clean_size = image_size(clean_path)
     page.clean_path = document.store_path(clean_path)
     page.pairing_method = candidate.method
@@ -138,6 +148,7 @@ def _reset_automatic_pairs(project: Project) -> None:
     for page in project.pages:
         if page.pairing_method is PairingMethod.MANUAL:
             continue
+        invalidate_m2(page, "pairing changed")
         page.registration = None
         page.pairing_method = PairingMethod.UNPAIRED
         page.clean_path = None
@@ -161,7 +172,9 @@ def _filename_candidates(
     stem_lookup: dict[str, list[int]] = {}
     for index in available_cleans:
         path = clean_paths[index]
-        relative_lookup.setdefault(path.relative_to(clean_root).as_posix().casefold(), []).append(index)
+        relative_lookup.setdefault(path.relative_to(clean_root).as_posix().casefold(), []).append(
+            index
+        )
         name_lookup.setdefault(path.name.casefold(), []).append(index)
         stem_lookup.setdefault(_normalized_stem(path), []).append(index)
 
@@ -322,7 +335,9 @@ def auto_pair(document: ProjectDocument) -> PairingSummary:
         if page.pairing_method is not PairingMethod.MANUAL
     }
     available_cleans = {
-        index for index, path in enumerate(clean_paths) if str(path).casefold() not in manual_clean_paths
+        index
+        for index, path in enumerate(clean_paths)
+        if str(path).casefold() not in manual_clean_paths
     }
 
     selected: list[PairingCandidate] = []
@@ -336,9 +351,7 @@ def auto_pair(document: ProjectDocument) -> PairingSummary:
     phash_candidates, phash_scores = _phash_candidates(
         document, clean_paths, available_sources, available_cleans
     )
-    selected.extend(
-        _take_candidates(phash_candidates, available_sources, available_cleans)
-    )
+    selected.extend(_take_candidates(phash_candidates, available_sources, available_cleans))
     selected.extend(
         _take_candidates(
             _feature_candidates(
@@ -396,6 +409,7 @@ def manual_pair(document: ProjectDocument, page_id: str, clean_path: Path | str)
     page.pairing_method = PairingMethod.MANUAL
     page.pairing_confidence = 1.0
     page.pairing_status = ProcessingStatus.MANUAL_CONFIRMED
+    invalidate_m2(page, "pairing changed")
     page.registration = None
     page.warnings = [warning for warning in page.warnings if not warning.startswith("Pairing:")]
     document.project.touch()

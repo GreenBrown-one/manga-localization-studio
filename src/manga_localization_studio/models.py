@@ -1,4 +1,9 @@
-"""Versioned, validated project data model for milestones M0 and M1."""
+"""Versioned, validated project data shared by every workflow stage.
+
+The JSON model intentionally stays provider-neutral. Adapter-specific output is
+normalised before it reaches these classes, which keeps project files readable and
+lets providers be replaced without a migration.
+"""
 
 from __future__ import annotations
 
@@ -10,8 +15,8 @@ from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-APP_VERSION = "0.1.0"
-PROJECT_SCHEMA_VERSION = "1.0"
+APP_VERSION = "0.2.0"
+PROJECT_SCHEMA_VERSION = "2.0"
 
 
 def utc_now() -> datetime:
@@ -29,6 +34,23 @@ class ProcessingStatus(StrEnum):
     FAILED = "failed"
     NEEDS_REVIEW = "needs_review"
     MANUAL_CONFIRMED = "manual_confirmed"
+
+
+class OCRStatus(StrEnum):
+    """OCR-specific states required by the M2 trust boundary."""
+
+    PENDING = "pending"
+    OK = "ok"
+    WARNING = "warning"
+    REVIEW_REQUIRED = "review_required"
+    FAILED = "failed"
+    MANUAL_CONFIRMED = "manual_confirmed"
+
+
+class TextOrientation(StrEnum):
+    UNKNOWN = "unknown"
+    HORIZONTAL = "horizontal"
+    VERTICAL = "vertical"
 
 
 class PairingMethod(StrEnum):
@@ -52,6 +74,36 @@ class TransformKind(StrEnum):
 class ImageSize(StrictModel):
     width: Annotated[int, Field(gt=0)]
     height: Annotated[int, Field(gt=0)]
+
+
+class BoundingBox(StrictModel):
+    """Inclusive-exclusive pixel bounds in an explicitly named coordinate space."""
+
+    x1: Annotated[int, Field(ge=0)]
+    y1: Annotated[int, Field(ge=0)]
+    x2: Annotated[int, Field(gt=0)]
+    y2: Annotated[int, Field(gt=0)]
+
+    @model_validator(mode="after")
+    def ordered_coordinates(self) -> BoundingBox:
+        if self.x2 <= self.x1 or self.y2 <= self.y1:
+            raise ValueError("bounding box must have positive width and height")
+        return self
+
+    @property
+    def width(self) -> int:
+        return self.x2 - self.x1
+
+    @property
+    def height(self) -> int:
+        return self.y2 - self.y1
+
+    @property
+    def area(self) -> int:
+        return self.width * self.height
+
+    def as_tuple(self) -> tuple[int, int, int, int]:
+        return self.x1, self.y1, self.x2, self.y2
 
 
 class RegistrationRecord(StrictModel):
@@ -81,6 +133,68 @@ class RegistrationRecord(StrictModel):
         return self
 
 
+class TextRegion(StrictModel):
+    """Durable detector/OCR output with a permanent region ID."""
+
+    id: str = Field(min_length=1, max_length=200)
+    source_bbox: BoundingBox
+    clean_bbox: BoundingBox | None = None
+    mask_path: str | None = None
+    orientation: TextOrientation = TextOrientation.UNKNOWN
+    orientation_confidence: Annotated[float, Field(ge=0, le=1)] = 0.0
+    detection_confidence: Annotated[float, Field(ge=0, le=1)] = 0.0
+    detection_status: ProcessingStatus = ProcessingStatus.PENDING
+    detector_id: str | None = None
+    detector_version: str | None = None
+    detection_input_hash: str | None = None
+    active: bool = True
+    source_text: str = ""
+    ocr_status: OCRStatus = OCRStatus.PENDING
+    ocr_adapter_id: str | None = None
+    ocr_adapter_version: str | None = None
+    ocr_input_hash: str | None = None
+    ocr_confidence: Annotated[float | None, Field(ge=0, le=1)] = None
+    cross_check_adapter_id: str | None = None
+    cross_check_text: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    @field_validator("mask_path")
+    @classmethod
+    def normalize_mask_path(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("mask path cannot be empty")
+        return str(PurePosixPath(value.replace("\\", "/")))
+
+
+class DetectionRunRecord(StrictModel):
+    adapter_id: str
+    adapter_version: str
+    input_hash: str
+    status: ProcessingStatus
+    region_count: Annotated[int, Field(ge=0)] = 0
+    warnings: list[str] = Field(default_factory=list)
+    completed_at: datetime = Field(default_factory=utc_now)
+
+
+class OCRRunRecord(StrictModel):
+    adapter_id: str
+    adapter_version: str
+    cross_check_adapter_id: str | None = None
+    status: ProcessingStatus
+    attempted: Annotated[int, Field(ge=0)] = 0
+    ok: Annotated[int, Field(ge=0)] = 0
+    warnings: Annotated[int, Field(ge=0)] = 0
+    review_required: Annotated[int, Field(ge=0)] = 0
+    failed: Annotated[int, Field(ge=0)] = 0
+    cached: Annotated[int, Field(ge=0)] = 0
+    completed_at: datetime = Field(default_factory=utc_now)
+
+
 class Page(StrictModel):
     id: str
     source_path: str
@@ -91,6 +205,10 @@ class Page(StrictModel):
     pairing_confidence: Annotated[float, Field(ge=0, le=1)] = 0.0
     pairing_status: ProcessingStatus = ProcessingStatus.PENDING
     registration: RegistrationRecord | None = None
+    regions: list[TextRegion] = Field(default_factory=list)
+    next_region_index: Annotated[int, Field(ge=1)] = 1
+    detection_run: DetectionRunRecord | None = None
+    ocr_run: OCRRunRecord | None = None
     warnings: list[str] = Field(default_factory=list)
 
     @field_validator("source_path", "clean_path")
@@ -104,7 +222,7 @@ class Page(StrictModel):
         return str(PurePosixPath(value.replace("\\", "/")))
 
     @model_validator(mode="after")
-    def validate_pair(self) -> Page:
+    def validate_page(self) -> Page:
         if self.clean_path is None:
             if self.pairing_method is not PairingMethod.UNPAIRED:
                 raise ValueError("an unpaired page cannot have a pairing method")
@@ -112,7 +230,42 @@ class Page(StrictModel):
                 raise ValueError("an unpaired page cannot have registration data")
         elif self.clean_size is None:
             raise ValueError("clean_size is required when clean_path is present")
+        region_ids = [region.id for region in self.regions]
+        if len(region_ids) != len(set(region_ids)):
+            raise ValueError("region IDs must be unique within a page")
+        for region in self.regions:
+            source = region.source_bbox
+            if region.detection_status is not ProcessingStatus.NEEDS_REVIEW and (
+                source.x2 > self.source_size.width or source.y2 > self.source_size.height
+            ):
+                raise ValueError(f"region {region.id!r} exceeds the Source image bounds")
+            # A pairing change deliberately retains the last Clean-space geometry
+            # for inspection, even while the page temporarily has no Clean image.
+            if (
+                region.clean_bbox is not None
+                and self.clean_size is not None
+                and region.detection_status is not ProcessingStatus.NEEDS_REVIEW
+            ):
+                clean = region.clean_bbox
+                if clean.x2 > self.clean_size.width or clean.y2 > self.clean_size.height:
+                    raise ValueError(f"region {region.id!r} exceeds the Clean image bounds")
         return self
+
+    def active_regions(self) -> list[TextRegion]:
+        return [region for region in self.regions if region.active]
+
+    def region_by_id(self, region_id: str) -> TextRegion:
+        for region in self.regions:
+            if region.id == region_id:
+                return region
+        raise KeyError(region_id)
+
+    def allocate_region_id(self) -> str:
+        while True:
+            candidate = f"{self.id}_region_{self.next_region_index:04d}"
+            self.next_region_index += 1
+            if all(region.id != candidate for region in self.regions):
+                return candidate
 
 
 class ProjectSettings(StrictModel):
@@ -121,11 +274,26 @@ class ProjectSettings(StrictModel):
     feature_accept_threshold: Annotated[float, Field(ge=0, le=1)] = 0.30
     registration_max_error: Annotated[float, Field(gt=0)] = 5.0
     recurse_folders: bool = True
+    detector_adapter_id: str = "original_clean_diff"
+    ocr_adapter_id: str = "manga_ocr"
+    cross_check_ocr_adapter_id: str | None = None
+    detection_diff_threshold: Annotated[int, Field(ge=1, le=255)] = 28
+    detection_min_component_area: Annotated[int, Field(ge=1)] = 6
+    detection_min_region_area: Annotated[int, Field(ge=1)] = 120
+    detection_grouping_gap: Annotated[int, Field(ge=1, le=200)] = 18
+    detection_padding: Annotated[int, Field(ge=0, le=200)] = 8
+    detection_match_iou: Annotated[float, Field(ge=0, le=1)] = 0.35
+    ocr_cross_check_threshold: Annotated[float, Field(ge=0, le=1)] = 0.82
 
     @model_validator(mode="after")
-    def validate_thresholds(self) -> ProjectSettings:
+    def validate_settings(self) -> ProjectSettings:
         if self.phash_review_threshold > self.phash_accept_threshold:
             raise ValueError("review threshold cannot exceed accept threshold")
+        if (
+            self.cross_check_ocr_adapter_id is not None
+            and self.cross_check_ocr_adapter_id == self.ocr_adapter_id
+        ):
+            raise ValueError("cross-check OCR adapter must differ from the primary adapter")
         return self
 
 
@@ -167,6 +335,7 @@ class Project(StrictModel):
     def touch(self) -> None:
         self.updated_at = utc_now()
         self.app_version = APP_VERSION
+        self.schema_version = PROJECT_SCHEMA_VERSION
 
     def page_by_id(self, page_id: str) -> Page:
         for page in self.pages:

@@ -8,7 +8,7 @@ claiming unfinished features.
 |---|---|---|
 | M0 | Project scaffold, desktop UI, persistence, previews, errors, Undo/Redo | Implemented in 0.1.0 |
 | M1 | Original/Clean pairing, confidence, manual correction, feature registration | Implemented in 0.1.0 |
-| M2 | Manga text detection and adapter-based OCR | Not started |
+| M2 | Manga text detection and adapter-based OCR | Implemented in 0.2.0 |
 | M3 | Panels, bubbles, and Japanese reading order | Not started |
 | M4 | Context capsules and translation memory | Not started |
 | M5 | Replaceable translator adapters | Not started |
@@ -29,3 +29,6 @@ The project must continue to enforce:
 - Third-party source, models, fonts, and datasets require an explicit license audit.
 - Each milestone needs unit, integration, synthetic/real-sample tests, recorded results, and a
   user review before advancing.
+
+The current development gate is M2 acceptance. M3 must not begin until that report is reviewed and
+the user explicitly authorises the next milestone.

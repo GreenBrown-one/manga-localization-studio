@@ -10,6 +10,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .errors import ProjectValidationError
+from .migrations import migrate_project_data
 from .models import Project
 
 
@@ -17,6 +18,7 @@ from .models import Project
 class ProjectDocument:
     project: Project
     path: Path
+    migrated_from: str | None = None
 
     @property
     def root(self) -> Path:
@@ -35,10 +37,11 @@ class ProjectDocument:
         target = Path(path).expanduser().resolve()
         try:
             raw = json.loads(target.read_text(encoding="utf-8"))
-            project = Project.model_validate(raw)
+            migrated, migrated_from = migrate_project_data(raw)
+            project = Project.model_validate(migrated)
         except (OSError, json.JSONDecodeError, ValidationError, ValueError) as exc:
             raise ProjectValidationError(f"Cannot open project {target}: {exc}") from exc
-        return cls(project=project, path=target)
+        return cls(project=project, path=target, migrated_from=migrated_from)
 
     def save(self) -> None:
         self.project.touch()

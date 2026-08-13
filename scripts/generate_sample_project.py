@@ -1,14 +1,22 @@
-"""Generate a small, redistributable synthetic M0/M1 sample project."""
+"""Generate a small, redistributable synthetic M0-M2 sample project."""
 
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
 
 import cv2
 import numpy as np
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+SAMPLE_PROJECT_ID = str(
+    uuid5(
+        NAMESPACE_URL,
+        "https://github.com/GreenBrown-one/manga-localization-studio/examples/sample-project",
+    )
+)
 sys.path.insert(0, str(REPOSITORY_ROOT / "src"))
 
 from manga_localization_studio.persistence import ProjectDocument  # noqa: E402
@@ -36,15 +44,15 @@ def scene(seed: int, width: int = 720, height: int = 960) -> np.ndarray:
         2,
         cv2.LINE_AA,
     )
+    cv2.ellipse(image, (540, 145), (125, 92), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(image, (540, 145), (125, 92), 0, 0, 360, (15, 15, 15), 3)
     return image
 
 
 def with_source_text(clean: np.ndarray) -> np.ndarray:
     source = clean.copy()
-    cv2.ellipse(source, (540, 145), (125, 92), 0, 0, 360, (255, 255, 255), -1)
-    cv2.ellipse(source, (540, 145), (125, 92), 0, 0, 360, (15, 15, 15), 3)
-    for column in range(5):
-        x = 495 + column * 22
+    for column in range(3):
+        x = 510 + column * 22
         cv2.line(source, (x, 92), (x, 195), (20, 20, 20), 5)
         cv2.line(source, (x - 8, 120 + column * 8), (x + 8, 120 + column * 8), (20, 20, 20), 3)
     return source
@@ -70,11 +78,19 @@ def main() -> None:
     project_path = sample / "project.json"
     if project_path.exists():
         project_path.unlink()
-    document = ProjectDocument.create(project_path, "Synthetic M0-M1 Sample")
+    cache_path = sample / "cache"
+    if cache_path.exists():
+        shutil.rmtree(cache_path)
+    document = ProjectDocument.create(project_path, "Synthetic M0-M2 Sample")
+    # A fixed project UUID keeps page/region IDs and cache paths stable across regeneration.
+    document.project.id = SAMPLE_PROJECT_ID
     workflow = ProjectWorkflow(document)
     workflow.load_original(original)
     workflow.load_clean(clean)
     workflow.pair()
+    workflow.register_all()
+    workflow.detect_all()
+    workflow.recognize_all(adapter_id="manual_entry")
     document.save()
     print(project_path)
 

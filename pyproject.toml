@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "manga-localization-studio"
-version = "0.1.0"
-description = "Local-first desktop workflow for pairing and registering original and clean manga pages."
+version = "0.2.0"
+description = "Local-first desktop workflow for manga pairing, registration, text detection, and OCR review."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 license = { text = "MIT" }
 authors = [{ name = "GreenBrown-one" }]
-keywords = ["manga", "localization", "image-registration", "pyside6", "opencv"]
+keywords = ["manga", "localization", "image-registration", "ocr", "pyside6", "opencv"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Win32 (MS Windows)",
@@ -31,6 +31,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ocr = [
+  "manga-ocr>=0.1.14,<0.2",
+]
 dev = [
   "pytest>=8.2,<10",
   "pytest-cov>=5,<8",

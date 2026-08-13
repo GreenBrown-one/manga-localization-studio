@@ -1,15 +1,15 @@
 {
-  "schema_version": "1.0",
-  "app_version": "0.1.0",
-  "id": "63746c79-9fe8-4817-9a74-114ed4573276",
-  "name": "Synthetic M0-M1 Sample",
-  "created_at": "2026-08-13T04:15:08.521832Z",
-  "updated_at": "2026-08-13T04:15:08.531963Z",
+  "schema_version": "2.0",
+  "app_version": "0.2.0",
+  "id": "16c55102-3357-5183-a477-4af77e109c10",
+  "name": "Synthetic M0-M2 Sample",
+  "created_at": "2026-08-13T05:55:39.179331Z",
+  "updated_at": "2026-08-13T05:55:40.439580Z",
   "original_dir": "original",
   "clean_dir": "clean",
   "pages": [
     {
-      "id": "page_0bee5efe64d3",
+      "id": "page_52d1163e3d4c",
       "source_path": "original/001.png",
       "source_size": {
         "width": 720,
@@ -23,11 +23,107 @@
       "pairing_method": "filename",
       "pairing_confidence": 1.0,
       "pairing_status": "success",
-      "registration": null,
+      "registration": {
+        "method": "sift",
+        "transform_kind": "affine",
+        "matrix": [
+          [
+            1.0000112207508682,
+            0.000010651306332095988,
+            -0.013806250778274826
+          ],
+          [
+            -0.000010651306332095988,
+            1.0000112207508682,
+            -0.0035081175588141463
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "source_size": {
+          "width": 720,
+          "height": 960
+        },
+        "clean_size": {
+          "width": 720,
+          "height": 960
+        },
+        "match_count": 580,
+        "inlier_count": 580,
+        "median_reprojection_error": 0.005156827663714116,
+        "status": "success",
+        "warning": null,
+        "created_at": "2026-08-13T05:55:39.604442Z"
+      },
+      "regions": [
+        {
+          "id": "page_52d1163e3d4c_region_0001",
+          "source_bbox": {
+            "x1": 485,
+            "y1": 74,
+            "x2": 583,
+            "y2": 217
+          },
+          "clean_bbox": {
+            "x1": 484,
+            "y1": 73,
+            "x2": 583,
+            "y2": 217
+          },
+          "mask_path": "cache/detection/page_52d1163e3d4c/page_52d1163e3d4c_region_0001-da6d3f2c2a99-3a50f706fb99.png",
+          "orientation": "vertical",
+          "orientation_confidence": 0.4518367346938776,
+          "detection_confidence": 0.834866153764719,
+          "detection_status": "success",
+          "detector_id": "original_clean_diff",
+          "detector_version": "1.0",
+          "detection_input_hash": "da6d3f2c2a9913262692f8c0c470ac2f07e8221b07f75032bfd870ca49181957",
+          "active": true,
+          "source_text": "",
+          "ocr_status": "review_required",
+          "ocr_adapter_id": "manual_entry",
+          "ocr_adapter_version": "1.0",
+          "ocr_input_hash": "b96208760546356a04c41d0f4c24216fd55f6da3e54732a9418eb0655eaaffd2",
+          "ocr_confidence": null,
+          "cross_check_adapter_id": null,
+          "cross_check_text": null,
+          "warnings": [
+            "OCR: page_52d1163e3d4c_region_0001: requires manual source-text entry"
+          ],
+          "created_at": "2026-08-13T05:55:40.361937Z",
+          "updated_at": "2026-08-13T05:55:40.425192Z"
+        }
+      ],
+      "next_region_index": 2,
+      "detection_run": {
+        "adapter_id": "original_clean_diff",
+        "adapter_version": "1.0",
+        "input_hash": "da6d3f2c2a9913262692f8c0c470ac2f07e8221b07f75032bfd870ca49181957",
+        "status": "success",
+        "region_count": 1,
+        "warnings": [],
+        "completed_at": "2026-08-13T05:55:40.362737Z"
+      },
+      "ocr_run": {
+        "adapter_id": "manual_entry",
+        "adapter_version": "1.0",
+        "cross_check_adapter_id": null,
+        "status": "needs_review",
+        "attempted": 1,
+        "ok": 0,
+        "warnings": 0,
+        "review_required": 1,
+        "failed": 0,
+        "cached": 0,
+        "completed_at": "2026-08-13T05:55:40.425617Z"
+      },
       "warnings": []
     },
     {
-      "id": "page_dc87c9f21a24",
+      "id": "page_41dd69f80e77",
       "source_path": "original/002.png",
       "source_size": {
         "width": 720,
@@ -41,11 +137,107 @@
       "pairing_method": "filename",
       "pairing_confidence": 1.0,
       "pairing_status": "success",
-      "registration": null,
+      "registration": {
+        "method": "sift",
+        "transform_kind": "affine",
+        "matrix": [
+          [
+            1.0000011035291272,
+            -2.987905412697624e-7,
+            -0.00020858398229144166
+          ],
+          [
+            2.987905412697624e-7,
+            1.0000011035291272,
+            -0.0007906599543757682
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "source_size": {
+          "width": 720,
+          "height": 960
+        },
+        "clean_size": {
+          "width": 720,
+          "height": 960
+        },
+        "match_count": 552,
+        "inlier_count": 547,
+        "median_reprojection_error": 0.00036390329426888644,
+        "status": "success",
+        "warning": null,
+        "created_at": "2026-08-13T05:55:39.988073Z"
+      },
+      "regions": [
+        {
+          "id": "page_41dd69f80e77_region_0001",
+          "source_bbox": {
+            "x1": 485,
+            "y1": 74,
+            "x2": 583,
+            "y2": 217
+          },
+          "clean_bbox": {
+            "x1": 485,
+            "y1": 73,
+            "x2": 584,
+            "y2": 217
+          },
+          "mask_path": "cache/detection/page_41dd69f80e77/page_41dd69f80e77_region_0001-b985bf9edf6b-3a50f706fb99.png",
+          "orientation": "vertical",
+          "orientation_confidence": 0.4518367346938776,
+          "detection_confidence": 0.834866153764719,
+          "detection_status": "success",
+          "detector_id": "original_clean_diff",
+          "detector_version": "1.0",
+          "detection_input_hash": "b985bf9edf6bdeba0e4caeaad196a1a5b1c511654462d09df2585a70ae0a6f93",
+          "active": true,
+          "source_text": "",
+          "ocr_status": "review_required",
+          "ocr_adapter_id": "manual_entry",
+          "ocr_adapter_version": "1.0",
+          "ocr_input_hash": "b96208760546356a04c41d0f4c24216fd55f6da3e54732a9418eb0655eaaffd2",
+          "ocr_confidence": null,
+          "cross_check_adapter_id": null,
+          "cross_check_text": null,
+          "warnings": [
+            "OCR: page_41dd69f80e77_region_0001: requires manual source-text entry"
+          ],
+          "created_at": "2026-08-13T05:55:40.391410Z",
+          "updated_at": "2026-08-13T05:55:40.432304Z"
+        }
+      ],
+      "next_region_index": 2,
+      "detection_run": {
+        "adapter_id": "original_clean_diff",
+        "adapter_version": "1.0",
+        "input_hash": "b985bf9edf6bdeba0e4caeaad196a1a5b1c511654462d09df2585a70ae0a6f93",
+        "status": "success",
+        "region_count": 1,
+        "warnings": [],
+        "completed_at": "2026-08-13T05:55:40.392035Z"
+      },
+      "ocr_run": {
+        "adapter_id": "manual_entry",
+        "adapter_version": "1.0",
+        "cross_check_adapter_id": null,
+        "status": "needs_review",
+        "attempted": 1,
+        "ok": 0,
+        "warnings": 0,
+        "review_required": 1,
+        "failed": 0,
+        "cached": 0,
+        "completed_at": "2026-08-13T05:55:40.432599Z"
+      },
       "warnings": []
     },
     {
-      "id": "page_c8e13f5d6167",
+      "id": "page_a0a367e0250c",
       "source_path": "original/003.png",
       "source_size": {
         "width": 720,
@@ -59,7 +251,103 @@
       "pairing_method": "filename",
       "pairing_confidence": 1.0,
       "pairing_status": "success",
-      "registration": null,
+      "registration": {
+        "method": "sift",
+        "transform_kind": "affine",
+        "matrix": [
+          [
+            0.9999973192370902,
+            -1.9681066296520397e-6,
+            0.002043241466154594
+          ],
+          [
+            1.9681066296520397e-6,
+            0.9999973192370902,
+            0.0017361360156062347
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "source_size": {
+          "width": 720,
+          "height": 960
+        },
+        "clean_size": {
+          "width": 720,
+          "height": 960
+        },
+        "match_count": 602,
+        "inlier_count": 601,
+        "median_reprojection_error": 0.001460393190981933,
+        "status": "success",
+        "warning": null,
+        "created_at": "2026-08-13T05:55:40.275634Z"
+      },
+      "regions": [
+        {
+          "id": "page_a0a367e0250c_region_0001",
+          "source_bbox": {
+            "x1": 485,
+            "y1": 74,
+            "x2": 583,
+            "y2": 217
+          },
+          "clean_bbox": {
+            "x1": 485,
+            "y1": 74,
+            "x2": 584,
+            "y2": 218
+          },
+          "mask_path": "cache/detection/page_a0a367e0250c/page_a0a367e0250c_region_0001-c9815166457a-3a50f706fb99.png",
+          "orientation": "vertical",
+          "orientation_confidence": 0.4518367346938776,
+          "detection_confidence": 0.834866153764719,
+          "detection_status": "success",
+          "detector_id": "original_clean_diff",
+          "detector_version": "1.0",
+          "detection_input_hash": "c9815166457a8f4c2508bed897163af5d2209245d4582e0a400ad6718701d113",
+          "active": true,
+          "source_text": "",
+          "ocr_status": "review_required",
+          "ocr_adapter_id": "manual_entry",
+          "ocr_adapter_version": "1.0",
+          "ocr_input_hash": "b96208760546356a04c41d0f4c24216fd55f6da3e54732a9418eb0655eaaffd2",
+          "ocr_confidence": null,
+          "cross_check_adapter_id": null,
+          "cross_check_text": null,
+          "warnings": [
+            "OCR: page_a0a367e0250c_region_0001: requires manual source-text entry"
+          ],
+          "created_at": "2026-08-13T05:55:40.415757Z",
+          "updated_at": "2026-08-13T05:55:40.439033Z"
+        }
+      ],
+      "next_region_index": 2,
+      "detection_run": {
+        "adapter_id": "original_clean_diff",
+        "adapter_version": "1.0",
+        "input_hash": "c9815166457a8f4c2508bed897163af5d2209245d4582e0a400ad6718701d113",
+        "status": "success",
+        "region_count": 1,
+        "warnings": [],
+        "completed_at": "2026-08-13T05:55:40.416366Z"
+      },
+      "ocr_run": {
+        "adapter_id": "manual_entry",
+        "adapter_version": "1.0",
+        "cross_check_adapter_id": null,
+        "status": "needs_review",
+        "attempted": 1,
+        "ok": 0,
+        "warnings": 0,
+        "review_required": 1,
+        "failed": 0,
+        "cached": 0,
+        "completed_at": "2026-08-13T05:55:40.439310Z"
+      },
       "warnings": []
     }
   ],
@@ -68,6 +356,16 @@
     "phash_review_threshold": 0.68,
     "feature_accept_threshold": 0.3,
     "registration_max_error": 5.0,
-    "recurse_folders": true
+    "recurse_folders": true,
+    "detector_adapter_id": "original_clean_diff",
+    "ocr_adapter_id": "manual_entry",
+    "cross_check_ocr_adapter_id": null,
+    "detection_diff_threshold": 28,
+    "detection_min_component_area": 6,
+    "detection_min_region_area": 120,
+    "detection_grouping_gap": 18,
+    "detection_padding": 8,
+    "detection_match_iou": 0.35,
+    "ocr_cross_check_threshold": 0.82
   }
 }

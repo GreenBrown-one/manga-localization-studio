@@ -22,6 +22,10 @@ cache/
 logs/
 *.autosave.json
 
+# The generated public sample intentionally demonstrates persisted M2 masks.
+!examples/sample-project/cache/
+!examples/sample-project/cache/**
+
 # User projects and source pages are private by default.
 projects/
 workspace/

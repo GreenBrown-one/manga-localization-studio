@@ -1,5 +1,85 @@
 {
   "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "description": "Inclusive-exclusive pixel bounds in an explicitly named coordinate space.",
+      "properties": {
+        "x1": {
+          "minimum": 0,
+          "title": "X1",
+          "type": "integer"
+        },
+        "y1": {
+          "minimum": 0,
+          "title": "Y1",
+          "type": "integer"
+        },
+        "x2": {
+          "exclusiveMinimum": 0,
+          "title": "X2",
+          "type": "integer"
+        },
+        "y2": {
+          "exclusiveMinimum": 0,
+          "title": "Y2",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x1",
+        "y1",
+        "x2",
+        "y2"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "DetectionRunRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_id": {
+          "title": "Adapter Id",
+          "type": "string"
+        },
+        "adapter_version": {
+          "title": "Adapter Version",
+          "type": "string"
+        },
+        "input_hash": {
+          "title": "Input Hash",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ProcessingStatus"
+        },
+        "region_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Region Count",
+          "type": "integer"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "completed_at": {
+          "format": "date-time",
+          "title": "Completed At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "adapter_id",
+        "adapter_version",
+        "input_hash",
+        "status"
+      ],
+      "title": "DetectionRunRecord",
+      "type": "object"
+    },
     "ImageSize": {
       "additionalProperties": false,
       "properties": {
@@ -20,6 +100,95 @@
       ],
       "title": "ImageSize",
       "type": "object"
+    },
+    "OCRRunRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_id": {
+          "title": "Adapter Id",
+          "type": "string"
+        },
+        "adapter_version": {
+          "title": "Adapter Version",
+          "type": "string"
+        },
+        "cross_check_adapter_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cross Check Adapter Id"
+        },
+        "status": {
+          "$ref": "#/$defs/ProcessingStatus"
+        },
+        "attempted": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Attempted",
+          "type": "integer"
+        },
+        "ok": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Ok",
+          "type": "integer"
+        },
+        "warnings": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Warnings",
+          "type": "integer"
+        },
+        "review_required": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Review Required",
+          "type": "integer"
+        },
+        "failed": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Failed",
+          "type": "integer"
+        },
+        "cached": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Cached",
+          "type": "integer"
+        },
+        "completed_at": {
+          "format": "date-time",
+          "title": "Completed At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "adapter_id",
+        "adapter_version",
+        "status"
+      ],
+      "title": "OCRRunRecord",
+      "type": "object"
+    },
+    "OCRStatus": {
+      "description": "OCR-specific states required by the M2 trust boundary.",
+      "enum": [
+        "pending",
+        "ok",
+        "warning",
+        "review_required",
+        "failed",
+        "manual_confirmed"
+      ],
+      "title": "OCRStatus",
+      "type": "string"
     },
     "Page": {
       "additionalProperties": false,
@@ -77,6 +246,41 @@
           "anyOf": [
             {
               "$ref": "#/$defs/RegistrationRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "regions": {
+          "items": {
+            "$ref": "#/$defs/TextRegion"
+          },
+          "title": "Regions",
+          "type": "array"
+        },
+        "next_region_index": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Next Region Index",
+          "type": "integer"
+        },
+        "detection_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DetectionRunRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ocr_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OCRRunRecord"
             },
             {
               "type": "null"
@@ -157,6 +361,75 @@
           "default": true,
           "title": "Recurse Folders",
           "type": "boolean"
+        },
+        "detector_adapter_id": {
+          "default": "original_clean_diff",
+          "title": "Detector Adapter Id",
+          "type": "string"
+        },
+        "ocr_adapter_id": {
+          "default": "manga_ocr",
+          "title": "Ocr Adapter Id",
+          "type": "string"
+        },
+        "cross_check_ocr_adapter_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cross Check Ocr Adapter Id"
+        },
+        "detection_diff_threshold": {
+          "default": 28,
+          "maximum": 255,
+          "minimum": 1,
+          "title": "Detection Diff Threshold",
+          "type": "integer"
+        },
+        "detection_min_component_area": {
+          "default": 6,
+          "minimum": 1,
+          "title": "Detection Min Component Area",
+          "type": "integer"
+        },
+        "detection_min_region_area": {
+          "default": 120,
+          "minimum": 1,
+          "title": "Detection Min Region Area",
+          "type": "integer"
+        },
+        "detection_grouping_gap": {
+          "default": 18,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Detection Grouping Gap",
+          "type": "integer"
+        },
+        "detection_padding": {
+          "default": 8,
+          "maximum": 200,
+          "minimum": 0,
+          "title": "Detection Padding",
+          "type": "integer"
+        },
+        "detection_match_iou": {
+          "default": 0.35,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Detection Match Iou",
+          "type": "number"
+        },
+        "ocr_cross_check_threshold": {
+          "default": 0.82,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Ocr Cross Check Threshold",
+          "type": "number"
         }
       },
       "title": "ProjectSettings",
@@ -252,6 +525,222 @@
       "title": "RegistrationRecord",
       "type": "object"
     },
+    "TextOrientation": {
+      "enum": [
+        "unknown",
+        "horizontal",
+        "vertical"
+      ],
+      "title": "TextOrientation",
+      "type": "string"
+    },
+    "TextRegion": {
+      "additionalProperties": false,
+      "description": "Durable detector/OCR output with a permanent region ID.",
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "source_bbox": {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        "clean_bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundingBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mask_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mask Path"
+        },
+        "orientation": {
+          "$ref": "#/$defs/TextOrientation",
+          "default": "unknown"
+        },
+        "orientation_confidence": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Orientation Confidence",
+          "type": "number"
+        },
+        "detection_confidence": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Detection Confidence",
+          "type": "number"
+        },
+        "detection_status": {
+          "$ref": "#/$defs/ProcessingStatus",
+          "default": "pending"
+        },
+        "detector_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detector Id"
+        },
+        "detector_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detector Version"
+        },
+        "detection_input_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detection Input Hash"
+        },
+        "active": {
+          "default": true,
+          "title": "Active",
+          "type": "boolean"
+        },
+        "source_text": {
+          "default": "",
+          "title": "Source Text",
+          "type": "string"
+        },
+        "ocr_status": {
+          "$ref": "#/$defs/OCRStatus",
+          "default": "pending"
+        },
+        "ocr_adapter_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ocr Adapter Id"
+        },
+        "ocr_adapter_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ocr Adapter Version"
+        },
+        "ocr_input_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ocr Input Hash"
+        },
+        "ocr_confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ocr Confidence"
+        },
+        "cross_check_adapter_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cross Check Adapter Id"
+        },
+        "cross_check_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cross Check Text"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source_bbox"
+      ],
+      "title": "TextRegion",
+      "type": "object"
+    },
     "TransformKind": {
       "enum": [
         "affine",
@@ -264,12 +753,12 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "default": "1.0",
+      "default": "2.0",
       "title": "Schema Version",
       "type": "string"
     },
     "app_version": {
-      "default": "0.1.0",
+      "default": "0.2.0",
       "title": "App Version",
       "type": "string"
     },

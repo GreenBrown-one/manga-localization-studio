@@ -1,6 +1,7 @@
 # Runtime versions used for the 0.1.0 M0/M1 acceptance run.
 # Use as a pip constraint file; pyproject.toml remains the package dependency source.
-numpy==2.5.2
+numpy==2.3.5; python_version < "3.12"
+numpy==2.5.2; python_version >= "3.12"
 opencv-python==4.14.0.94
 Pillow==12.3.0
 pydantic==2.13.4

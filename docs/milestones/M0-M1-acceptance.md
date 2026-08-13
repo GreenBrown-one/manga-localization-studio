@@ -40,9 +40,9 @@ pytest
 | Core unit/integration/registration tests | **23 passed** in 4.16 s with coverage enabled |
 | 300-page import + reopen | **Passed** in 0.10 s using generated 24×24 test pages |
 | Single-page registration failure isolation | **Passed**: 1 success + 1 recorded failure |
-| GUI offscreen smoke test | Locally skipped: container has no `libEGL.so.1`; CI explicitly installs it |
+| GUI offscreen smoke test | **Passed in GitHub CI** after installing `libEGL.so.1` |
 | Linux frozen executable build | **Passed**; 168 MiB single file; `--version` returned 0.1.0 |
-| Windows executable workflow | Configured with tests, build, 8-second process smoke test, and artifact upload; awaiting first GitHub run |
+| Windows executable workflow | **Passed**: source tests, build, 8-second process smoke test, archive, and artifact upload |
 
 Measured synthetic coordinate errors (full data: `registration-benchmark.json`):
 
@@ -61,7 +61,7 @@ Measured synthetic coordinate errors (full data: `registration-benchmark.json`):
 | Load hundreds of paths without embedding images | 300-page import/reopen test | **Pass** |
 | Preserve state across restart | End-to-end reopen test | **Pass** |
 | Pair by filename/pHash/features | Pairing unit tests and deterministic rerun | **Pass** |
-| Manually correct a pair | Persistence test + QUndoStack command implementation | **Core pass; GUI smoke pending CI** |
+| Manually correct a pair | Persistence test + QUndoStack command implementation | **Pass** |
 | Map Source bbox to Clean coordinates | Four-corner transform and measured scenarios | **Pass** |
 | Isolate a failed page | Mixed valid/featureless batch registration test | **Pass** |
 
@@ -78,5 +78,5 @@ Measured synthetic coordinate errors (full data: `registration-benchmark.json`):
 
 ## Gate decision
 
-Core M0/M1 acceptance passes. The release gate remains open only for the first Windows GitHub
-Actions build/smoke result and user review. M2 must not begin before both are complete.
+M0/M1 technical acceptance passes. Development remains stopped before M2 pending user review, as
+required by the development plan.

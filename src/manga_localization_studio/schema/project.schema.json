@@ -1,0 +1,336 @@
+{
+  "$defs": {
+    "ImageSize": {
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "title": "ImageSize",
+      "type": "object"
+    },
+    "Page": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "source_path": {
+          "title": "Source Path",
+          "type": "string"
+        },
+        "source_size": {
+          "$ref": "#/$defs/ImageSize"
+        },
+        "clean_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clean Path"
+        },
+        "clean_size": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageSize"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pairing_method": {
+          "$ref": "#/$defs/PairingMethod",
+          "default": "unpaired"
+        },
+        "pairing_confidence": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Pairing Confidence",
+          "type": "number"
+        },
+        "pairing_status": {
+          "$ref": "#/$defs/ProcessingStatus",
+          "default": "pending"
+        },
+        "registration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RegistrationRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "source_path",
+        "source_size"
+      ],
+      "title": "Page",
+      "type": "object"
+    },
+    "PairingMethod": {
+      "enum": [
+        "unpaired",
+        "filename",
+        "phash",
+        "feature",
+        "manual"
+      ],
+      "title": "PairingMethod",
+      "type": "string"
+    },
+    "ProcessingStatus": {
+      "enum": [
+        "pending",
+        "success",
+        "warning",
+        "failed",
+        "needs_review",
+        "manual_confirmed"
+      ],
+      "title": "ProcessingStatus",
+      "type": "string"
+    },
+    "ProjectSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "phash_accept_threshold": {
+          "default": 0.84,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Phash Accept Threshold",
+          "type": "number"
+        },
+        "phash_review_threshold": {
+          "default": 0.68,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Phash Review Threshold",
+          "type": "number"
+        },
+        "feature_accept_threshold": {
+          "default": 0.3,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Feature Accept Threshold",
+          "type": "number"
+        },
+        "registration_max_error": {
+          "default": 5.0,
+          "exclusiveMinimum": 0,
+          "title": "Registration Max Error",
+          "type": "number"
+        },
+        "recurse_folders": {
+          "default": true,
+          "title": "Recurse Folders",
+          "type": "boolean"
+        }
+      },
+      "title": "ProjectSettings",
+      "type": "object"
+    },
+    "RegistrationMethod": {
+      "enum": [
+        "sift",
+        "orb"
+      ],
+      "title": "RegistrationMethod",
+      "type": "string"
+    },
+    "RegistrationRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/RegistrationMethod"
+        },
+        "transform_kind": {
+          "$ref": "#/$defs/TransformKind"
+        },
+        "matrix": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "title": "Matrix",
+          "type": "array"
+        },
+        "source_size": {
+          "$ref": "#/$defs/ImageSize"
+        },
+        "clean_size": {
+          "$ref": "#/$defs/ImageSize"
+        },
+        "match_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Match Count",
+          "type": "integer"
+        },
+        "inlier_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Inlier Count",
+          "type": "integer"
+        },
+        "median_reprojection_error": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Median Reprojection Error"
+        },
+        "status": {
+          "$ref": "#/$defs/ProcessingStatus",
+          "default": "pending"
+        },
+        "warning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Warning"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "transform_kind",
+        "matrix",
+        "source_size",
+        "clean_size"
+      ],
+      "title": "RegistrationRecord",
+      "type": "object"
+    },
+    "TransformKind": {
+      "enum": [
+        "affine",
+        "homography"
+      ],
+      "title": "TransformKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "app_version": {
+      "default": "0.1.0",
+      "title": "App Version",
+      "type": "string"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    },
+    "original_dir": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Original Dir"
+    },
+    "clean_dir": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Clean Dir"
+    },
+    "pages": {
+      "items": {
+        "$ref": "#/$defs/Page"
+      },
+      "title": "Pages",
+      "type": "array"
+    },
+    "settings": {
+      "$ref": "#/$defs/ProjectSettings"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "title": "Project",
+  "type": "object"
+}

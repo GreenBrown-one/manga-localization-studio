@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0",
+  "app_version": "0.1.0",
+  "id": "63746c79-9fe8-4817-9a74-114ed4573276",
+  "name": "Synthetic M0-M1 Sample",
+  "created_at": "2026-08-13T04:15:08.521832Z",
+  "updated_at": "2026-08-13T04:15:08.531963Z",
+  "original_dir": "original",
+  "clean_dir": "clean",
+  "pages": [
+    {
+      "id": "page_0bee5efe64d3",
+      "source_path": "original/001.png",
+      "source_size": {
+        "width": 720,
+        "height": 960
+      },
+      "clean_path": "clean/001.png",
+      "clean_size": {
+        "width": 720,
+        "height": 960
+      },
+      "pairing_method": "filename",
+      "pairing_confidence": 1.0,
+      "pairing_status": "success",
+      "registration": null,
+      "warnings": []
+    },
+    {
+      "id": "page_dc87c9f21a24",
+      "source_path": "original/002.png",
+      "source_size": {
+        "width": 720,
+        "height": 960
+      },
+      "clean_path": "clean/002.png",
+      "clean_size": {
+        "width": 720,
+        "height": 960
+      },
+      "pairing_method": "filename",
+      "pairing_confidence": 1.0,
+      "pairing_status": "success",
+      "registration": null,
+      "warnings": []
+    },
+    {
+      "id": "page_c8e13f5d6167",
+      "source_path": "original/003.png",
+      "source_size": {
+        "width": 720,
+        "height": 960
+      },
+      "clean_path": "clean/003.png",
+      "clean_size": {
+        "width": 720,
+        "height": 960
+      },
+      "pairing_method": "filename",
+      "pairing_confidence": 1.0,
+      "pairing_status": "success",
+      "registration": null,
+      "warnings": []
+    }
+  ],
+  "settings": {
+    "phash_accept_threshold": 0.84,
+    "phash_review_threshold": 0.68,
+    "feature_accept_threshold": 0.3,
+    "registration_max_error": 5.0,
+    "recurse_folders": true
+  }
+}

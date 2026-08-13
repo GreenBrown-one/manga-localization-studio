@@ -1,0 +1,27 @@
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+build/
+dist/
+*.spec.bak
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+*.egg-info/
+
+# Runtime data should stay local.
+cache/
+logs/
+*.autosave.json
+
+# User projects and source pages are private by default.
+projects/
+workspace/

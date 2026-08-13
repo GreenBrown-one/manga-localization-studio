@@ -1,0 +1,42 @@
+{
+  "environment": {
+    "python": "3.12.13",
+    "opencv": "4.14.0.94",
+    "numpy": "2.5.2",
+    "data": "deterministic synthetic pages from tests/conftest.py"
+  },
+  "results": {
+    "resize": {
+      "median_coordinate_error_px": 0.0899,
+      "median_reprojection_error_px": 0.4636,
+      "matches": 399,
+      "inliers": 237,
+      "method": "sift",
+      "transform": "affine"
+    },
+    "shift": {
+      "median_coordinate_error_px": 0.0201,
+      "median_reprojection_error_px": 0.0143,
+      "matches": 858,
+      "inliers": 796,
+      "method": "sift",
+      "transform": "affine"
+    },
+    "slight_rotate": {
+      "median_coordinate_error_px": 0.078,
+      "median_reprojection_error_px": 0.5511,
+      "matches": 378,
+      "inliers": 230,
+      "method": "sift",
+      "transform": "affine"
+    },
+    "crop": {
+      "median_coordinate_error_px": 0.0277,
+      "median_reprojection_error_px": 0.0193,
+      "matches": 761,
+      "inliers": 616,
+      "method": "sift",
+      "transform": "affine"
+    }
+  }
+}

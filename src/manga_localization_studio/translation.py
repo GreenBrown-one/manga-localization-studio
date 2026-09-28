@@ -275,6 +275,8 @@ def translate_page(
             }:
                 warnings.append(f"Source OCR status is {region.ocr_status.value}")
             status = TranslationStatus.WARNING if warnings else TranslationStatus.TRANSLATED
+            if region.translation is None or region.translation.text != item.text.strip():
+                region.layout = None
             region.translation = TranslationRecord(
                 text=item.text.strip(),
                 status=status,
@@ -325,6 +327,8 @@ def set_translation(
     value = text.strip()
     if not value:
         raise ValueError("Translation text cannot be empty")
+    if region.translation is None or region.translation.text != value:
+        region.layout = None
     region.translation = TranslationRecord(
         text=value,
         status=(

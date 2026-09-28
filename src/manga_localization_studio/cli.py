@@ -26,6 +26,28 @@ def _parser() -> argparse.ArgumentParser:
     gui = commands.add_parser("gui", help="launch the desktop interface")
     gui.add_argument("project", nargs="?", type=Path)
 
+    batch = commands.add_parser("batch", help="resume local stages and write a review queue")
+    batch.add_argument("project", type=Path)
+    batch.add_argument("--name", help="required only when creating a project")
+    batch.add_argument("--original", type=Path, help="Original folder for a new project")
+    batch.add_argument("--clean", type=Path, help="Clean folder for a new project")
+    batch.add_argument("--report-dir", type=Path)
+    batch.add_argument("--report-only", action="store_true", help="read project without changing it")
+    batch.add_argument("--ocr-adapter", help="opt in to automatic OCR")
+    batch.add_argument("--max-ocr-regions", type=int, default=30)
+    batch.add_argument("--translate", action="store_true", help="opt in to local model calls")
+    batch.add_argument("--max-translations", type=int, default=30)
+    batch.add_argument("--allow-unreviewed-ocr", action="store_true")
+    batch.add_argument("--preview-dir", type=Path, help="write partial draft PNGs")
+    batch.add_argument("--export-dir", type=Path, help="write only complete reviewed PNGs")
+    batch.add_argument("--verbose", action="store_true", help="also print per-page events")
+
+    reviewed = commands.add_parser(
+        "import-text-csv", help="apply explicitly approved Japanese text from a review CSV"
+    )
+    reviewed.add_argument("project", type=Path)
+    reviewed.add_argument("--csv", required=True, type=Path)
+
     init = commands.add_parser("init", help="create a new project and optionally pair folders")
     init.add_argument("project", type=Path)
     init.add_argument("--name", required=True)
@@ -236,6 +258,40 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "adapters":
             print(json.dumps(_adapter_summary(), indent=2, ensure_ascii=False))
             return 0
+        if args.command == "batch":
+            from .batch import BatchOptions, run_local_batch
+
+            result = run_local_batch(BatchOptions(
+                project=args.project,
+                name=args.name,
+                original=args.original,
+                clean=args.clean,
+                report_dir=args.report_dir,
+                report_only=args.report_only,
+                ocr_adapter=args.ocr_adapter,
+                max_ocr_regions=args.max_ocr_regions,
+                translate=args.translate,
+                max_translations=args.max_translations,
+                allow_unreviewed_ocr=args.allow_unreviewed_ocr,
+                preview_dir=args.preview_dir,
+                export_dir=args.export_dir,
+            ))
+            output = {
+                "project": result["project"],
+                "pages": result["pages"],
+                "regions": result["regions"],
+                "review_rows": result["review_rows"],
+                "pages_needing_review": result["pages_needing_review"],
+                "failed_events": result["failed_events"],
+                "unavailable_events": result["unavailable_events"],
+                "event_counts": result["event_counts"],
+                "report": result["report"],
+                "review_csv": result["review_csv"],
+            }
+            if args.verbose:
+                output["events"] = result["events"]
+            print(json.dumps(output, indent=2, ensure_ascii=False))
+            return 1 if result["failed_events"] or result["unavailable_events"] else 0
         if args.command == "init":
             document = ProjectDocument.create(args.project, args.name)
             workflow = ProjectWorkflow(document)
@@ -304,6 +360,10 @@ def main(argv: list[str] | None = None) -> int:
                     ensure_ascii=False,
                 )
             )
+        elif args.command == "import-text-csv":
+            from .review_import import import_reviewed_text
+
+            print(json.dumps(import_reviewed_text(document, args.csv), indent=2, ensure_ascii=False))
         elif args.command == "analyze":
             result = (
                 workflow.analyze_structure(args.page, force=args.force)

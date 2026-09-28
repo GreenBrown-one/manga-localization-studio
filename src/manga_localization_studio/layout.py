@@ -275,6 +275,18 @@ def plan_page_layout(
     for region in page.active_regions():
         attempted += 1
         translation = region.translation
+        if region.layout is not None and region.layout.status is ProcessingStatus.MANUAL_CONFIRMED:
+            placed_text = "".join(
+                character for line in region.layout.lines for character in line if not character.isspace()
+            )
+            current_text = (
+                "".join(character for character in translation.text if not character.isspace())
+                if translation is not None else ""
+            )
+            if current_text and placed_text == current_text:
+                ready += 1
+                continue
+            region.layout = None
         if translation is None or not translation.text.strip():
             region.layout = None
             needs_review += 1

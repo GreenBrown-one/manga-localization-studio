@@ -66,6 +66,60 @@ CUDA 组件），再安装 `.[ocr]`。Manga OCR 首次运行会下载约 400 MB 
 检测重跑会用 bbox IoU 对齐旧区域并保留永久 Region ID；没有再次检测到的旧区域会归档，
 不会静默删除其文本。重新配对或配准会把下游结果标为需复核。
 
+## 一条命令批量处理与续跑
+
+安装开发版后，可用 `mls batch` 为新漫画建立项目，并自动运行配对、配准、差分检测和
+结构候选分析。每次运行都会生成 JSON 事件报告与可用 Excel 打开的 UTF-8 CSV 复核清单。
+已存在的项目会续跑缓存阶段，不会重新导入图片或覆盖人工校对。
+
+```powershell
+mls batch my-book/project.json --name "第一卷" `
+  --original my-book/Original --clean my-book/Clean
+mls batch my-book/project.json --report-only
+```
+
+自动 OCR 和本机翻译必须显式开启，默认单次最多处理各 30 个区域；可用
+`--max-ocr-regions` / `--max-translations` 调整。翻译默认只读取**人工确认的日文**，
+`--allow-unreviewed-ocr` 才会纳入状态为 `ok` 的自动 OCR 原文。每页失败会写入报告，
+其余页面继续；请求的 OCR/翻译不可用或发生失败时命令返回非零码。
+
+```powershell
+# 先确认本机 OCR 模型权重已可用，再显式运行；首次 OCR 失败会停止本轮 OCR。
+mls batch my-book/project.json --ocr-adapter manga_ocr --max-ocr-regions 30
+
+# 用 mls settings 配好本机模型地址与名称后，翻译已人工确认的日文。
+mls batch my-book/project.json --translate --max-translations 30 `
+  --preview-dir my-book/previews --export-dir my-book/exports
+```
+
+草稿预览可以只包含已排版的部分区域；正式导出只处理整页译文和排版满足复核条件的页面。
+报告、预览和导出目录不能与 Original/Clean 目录重叠。当前九页样张的 Manga OCR 权重尚未
+完成可信来源校验，先使用 `--report-only` 查看待校对清单，不应批量运行未经验证的 OCR。
+
+复核清单中的 `ocr_draft` 只供参考。逐项核对原图后，把正确日文填入 `confirmed_text`，
+并仅在认可的行填 `yes` 到 `approved`；再运行：
+
+```powershell
+mls import-text-csv my-book/project.json --csv my-book/reports/已复核.csv
+```
+
+导入前会核对原图 SHA-256、区域 ID 与坐标，整张 CSV 先通过检查才写入项目；有修改时先
+备份 `project.json`。已人工确认的不同文本不会被批量覆盖。
+
+可选的 PaddleOCR 草稿脚本在独立 Python 3.11 环境运行，不会修改项目：
+
+```powershell
+$runtime = Join-Path (Split-Path (Get-Location) -Parent) 'local-paddleocr-runtime'
+.\scripts\setup_paddle_ocr.ps1 -RuntimeDir $runtime
+$reviewCsv = 'my-book/reports/批处理生成的-review.csv'
+$draftCsv = 'my-book/reports/待人工校对.csv'
+& (Join-Path $runtime '.venv\Scripts\python.exe') .\scripts\paddle_ocr_review.py `
+  $reviewCsv $draftCsv --limit 30
+```
+
+它首次使用会从 Paddle 官方主机下载识别模型，并核对本地固定的模型 SHA-256。在真实竖排样张上出现过高置信度误识，
+所以其输出始终是草稿；只有经人工修改并批准的 `confirmed_text` 才能导入。
+
 ## 合成样例
 
 `examples/sample-project` 只含程序生成图像，无第三方漫画内容。其 3 页已经配对、配准并

@@ -17,6 +17,8 @@ Preserve these invariants:
 - Detector/OCR implementations stay behind `adapters/contracts.py` and the central registry.
 - OCR output is untrusted, editable, cross-checkable, and protected after manual confirmation.
 - Detection/OCR content fingerprints and region masks are persisted outside source images.
+- Batch reruns preserve confirmed text/layout; OCR and translation calls require explicit bounded opt-in.
+- Reports, previews and exports stay separate from Original/Clean image folders.
 - Third-party code, model, font, or dataset additions require a license entry.
 
 Before proposing changes, run:

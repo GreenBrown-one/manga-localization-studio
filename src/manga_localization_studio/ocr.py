@@ -227,6 +227,7 @@ def set_region_text(
     text: str,
     *,
     confirmed: bool = True,
+    save: bool = True,
 ) -> None:
     region = document.project.page_by_id(page_id).region_by_id(region_id)
     cleaned = text.strip()
@@ -239,4 +240,5 @@ def set_region_text(
     region.warnings = [item for item in region.warnings if not item.startswith(("Manual:", "OCR:"))]
     if confirmed:
         region.warnings.append("Manual: source text was reviewed and confirmed")
-    document.save()
+    if save:
+        document.save()

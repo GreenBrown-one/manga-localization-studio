@@ -192,6 +192,17 @@ export. `--draft` permits an explicitly unreviewed local preview. The renderer s
 clips text to the stored safe polygon, writes a separate PNG atomically, and rejects every
 Original/Clean path as an output target.
 
+`batch.py` connects the same workflow stages into one resumable command. It creates a project
+only when absent, imports/pairs only on that first run, and then uses persisted registration,
+detection and structure cache state. OCR and local translation require explicit flags and per-run
+region limits. By default, translation selects only manually confirmed Japanese source text.
+Each run writes a JSON event log and a CSV review queue outside the image folders; a report-only
+mode does not mutate `project.json`. Replanning preserves manually confirmed layout when its
+translation has not changed. `import-text-csv` checks each approved row against the source image
+SHA-256, region ID and bbox, backs up the project and applies all rows in one validated save.
+The optional isolated PaddleOCR script adds only unconfirmed text proposals to a CSV. Formal
+export still goes through the renderer's per-region gates.
+
 `LocalizationPanel` exposes the editable records, three-image comparison and review actions.
 `MainWindow` routes its signals through the same `ProjectWorkflow` used by CLI. GUI calls to OCR and
 translation remain synchronous; large batches need worker-based progress and cancellation before

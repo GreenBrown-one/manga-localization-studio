@@ -23,6 +23,7 @@ from manga_localization_studio.models import (
 )
 from manga_localization_studio.persistence import ProjectDocument
 from manga_localization_studio.rendering import render_page
+from manga_localization_studio.translation import set_translation
 
 
 def _project(
@@ -164,6 +165,30 @@ def test_changed_translation_cannot_render_with_stale_layout(tmp_path: Path) -> 
     region.translation.text = "A different sentence"
     with pytest.raises(ValueError, match="layout is stale"):
         render_page(document, "page_1", tmp_path / "stale.png", allow_unreviewed=True)
+
+
+def test_batch_layout_preserves_human_placement_until_text_changes(tmp_path: Path) -> None:
+    document, _, _ = _project(tmp_path)
+    plan_page_layout(document, "page_1")
+    region = document.project.page_by_id("page_1").region_by_id("region_1")
+    assert region.layout is not None
+    region.layout.clean_bbox = BoundingBox(x1=70, y1=50, x2=170, y2=110)
+    region.layout.font_size = 17
+    region.layout.status = ProcessingStatus.MANUAL_CONFIRMED
+    document.save()
+
+    plan_page_layout(document, "page_1")
+    preserved = ProjectDocument.load(document.path).project.page_by_id("page_1").region_by_id("region_1")
+    assert preserved.layout is not None
+    assert preserved.layout.clean_bbox == BoundingBox(x1=70, y1=50, x2=170, y2=110)
+    assert preserved.layout.font_size == 17
+    assert preserved.layout.status is ProcessingStatus.MANUAL_CONFIRMED
+
+    set_translation(document, "page_1", "region_1", "Changed wording")
+    assert region.layout is None
+    plan_page_layout(document, "page_1")
+    assert region.layout is not None
+    assert region.layout.status is ProcessingStatus.SUCCESS
 
 
 def test_unreviewed_shared_bubble_blocks_layout_approval(tmp_path: Path) -> None:

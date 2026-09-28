@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import logging
+import sys
 from hashlib import sha256
 from pathlib import Path
 
 from PIL import ImageColor, ImageFont
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QUndoStack
+from PySide6.QtGui import QAction, QCloseEvent, QFont, QFontDatabase, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -58,9 +59,27 @@ STATUS_SYMBOL = {
 }
 
 
+def _configure_cjk_font() -> None:
+    app = QApplication.instance()
+    if app is None:
+        return
+    preferred = ("Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC")
+    available = set(QFontDatabase.families())
+    if sys.platform == "win32" and not any(name in available for name in preferred):
+        font_file = Path("C:/Windows/Fonts/msyh.ttc")
+        if font_file.is_file():
+            QFontDatabase.addApplicationFont(str(font_file))
+            available = set(QFontDatabase.families())
+    for name in preferred:
+        if name in available:
+            app.setFont(QFont(name, 9))
+            break
+
+
 class MainWindow(QMainWindow):
     def __init__(self, initial_project: Path | None = None):
         super().__init__()
+        _configure_cjk_font()
         self.document: ProjectDocument | None = None
         self.workflow: ProjectWorkflow | None = None
         self.undo_stack = QUndoStack(self)

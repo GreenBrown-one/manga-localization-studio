@@ -55,6 +55,16 @@ are not bundled or selected as the default OCR because real-page vertical Japane
 poor. The Manga OCR weights remain unavailable in the current environment; no unverified weights
 were executed.
 
+Optional, isolated OCR review draft experiment: [`PaddleOCR`](https://github.com/PaddlePaddle/PaddleOCR)
+2.10.0 with [`PaddlePaddle`](https://github.com/PaddlePaddle/Paddle) 2.6.2 (both Apache-2.0)
+downloads PP-OCRv3 multilingual detection and PP-OCRv4 Japanese recognition models from the
+official Paddle BOS host on first use. The model files stay in a separate local runtime folder;
+this repository does not redistribute them. The project publishes its code under Apache-2.0;
+separate model-file terms should be checked before redistribution. `scripts/paddle_ocr_review.py`
+checks six downloaded model files against SHA-256 values recorded from the official-host download
+and only writes an unconfirmed CSV draft. On 20 sampled real regions, 14 had nonempty detections,
+but several high-confidence readings were incorrect, so this experiment is not the default OCR.
+
 GitHub Actions used for CI/build are referenced as workflow actions and are not distributed in
 the application binary:
 

@@ -154,6 +154,7 @@ class LocalizationPanel(QWidget):
         self.region_list.setMinimumHeight(130)
         self.region_id_label = QLabel("—")
         self.region_id_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.region_id_label.setWordWrap(True)
         self.region_status_label = QLabel("—")
         self.region_status_label.setWordWrap(True)
         self.region_warning_label = QLabel("—")
@@ -259,15 +260,15 @@ class LocalizationPanel(QWidget):
         self.orientation_combo = QComboBox()
         self.orientation_combo.addItem("横排", TextOrientation.HORIZONTAL)
         self.orientation_combo.addItem("竖排", TextOrientation.VERTICAL)
-        bbox_row = QHBoxLayout()
+        bbox_row = QGridLayout()
         self.bbox_spins: dict[str, QSpinBox] = {}
-        for label in ("x1", "y1", "x2", "y2"):
+        for index, label in enumerate(("x1", "y1", "x2", "y2")):
             spin = QSpinBox()
             spin.setRange(0, 100000)
             spin.setPrefix(f"{label}: ")
             spin.setToolTip(f"Clean 图像中的 {label} 坐标")
             self.bbox_spins[label] = spin
-            bbox_row.addWidget(spin)
+            bbox_row.addWidget(spin, index // 2, index % 2)
         self.font_path_edit = QLineEdit()
         self.font_path_edit.setPlaceholderText("本机中文字库路径")
         self.font_browse_button = QPushButton("选择字体…")

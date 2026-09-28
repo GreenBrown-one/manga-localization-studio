@@ -64,7 +64,15 @@ class ImageView(QGraphicsView):
             self._scene.removeItem(item)
         self._region_items.clear()
 
-    def set_regions(self, regions: list[TextRegion], selected_id: str | None = None) -> None:
+    def set_regions(
+        self,
+        regions: list[TextRegion],
+        selected_id: str | None = None,
+        *,
+        coordinates: str = "source",
+    ) -> None:
+        if coordinates not in {"source", "clean"}:
+            raise ValueError("coordinates must be 'source' or 'clean'")
         self.clear_regions()
         colors = {
             OCRStatus.PENDING: QColor("#4aa3ff"),
@@ -75,7 +83,9 @@ class ImageView(QGraphicsView):
             OCRStatus.MANUAL_CONFIRMED: QColor("#24c96b"),
         }
         for index, region in enumerate(regions, start=1):
-            bbox = region.source_bbox
+            bbox = region.source_bbox if coordinates == "source" else region.clean_bbox
+            if bbox is None:
+                continue
             item = QGraphicsRectItem(bbox.x1, bbox.y1, bbox.width, bbox.height)
             pen = QPen(colors[region.ocr_status], 2)
             pen.setCosmetic(True)

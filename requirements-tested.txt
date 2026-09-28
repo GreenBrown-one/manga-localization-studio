@@ -1,4 +1,4 @@
-# Runtime versions used for the 0.2.0 M0-M2 acceptance run.
+# Core runtime versions used for the 0.3.0 local development candidate.
 # Use as a pip constraint file; pyproject.toml remains the package dependency source.
 numpy==2.3.5; python_version < "3.12"
 numpy==2.5.2; python_version >= "3.12"

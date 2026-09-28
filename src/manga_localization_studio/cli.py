@@ -18,7 +18,7 @@ from .workflow import ProjectWorkflow
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mls",
-        description="Manga Localization Studio M0-M2",
+        description="Manga Localization Studio local manga workflow",
     )
     parser.add_argument("--version", action="version", version=APP_VERSION)
     commands = parser.add_subparsers(dest="command")
@@ -26,7 +26,7 @@ def _parser() -> argparse.ArgumentParser:
     gui = commands.add_parser("gui", help="launch the desktop interface")
     gui.add_argument("project", nargs="?", type=Path)
 
-    init = commands.add_parser("init", help="create a project and optionally pair folders")
+    init = commands.add_parser("init", help="create a new project and optionally pair folders")
     init.add_argument("project", type=Path)
     init.add_argument("--name", required=True)
     init.add_argument("--original", type=Path)
@@ -64,6 +64,48 @@ def _parser() -> argparse.ArgumentParser:
     set_text.add_argument("--region", required=True)
     set_text.add_argument("--text", required=True)
 
+    analyze = commands.add_parser("analyze", help="detect panels, bubbles and Japanese reading order")
+    analyze.add_argument("project", type=Path)
+    analyze.add_argument("--page")
+    analyze.add_argument("--force", action="store_true")
+
+    translate = commands.add_parser("translate", help="translate Japanese text with a local model")
+    translate.add_argument("project", type=Path)
+    translate.add_argument("--page")
+    translate.add_argument("--region")
+    translate.add_argument("--adapter")
+    translate.add_argument("--model", help="local server model name")
+    translate.add_argument("--force", action="store_true")
+
+    set_translation = commands.add_parser(
+        "set-translation", help="save an editable Chinese translation"
+    )
+    set_translation.add_argument("project", type=Path)
+    set_translation.add_argument("--page", required=True)
+    set_translation.add_argument("--region", required=True)
+    set_translation.add_argument("--text", required=True)
+    set_translation.add_argument("--draft", action="store_true")
+
+    validate = commands.add_parser("validate", help="check translation structure and review rules")
+    validate.add_argument("project", type=Path)
+    validate.add_argument("--page")
+
+    layout = commands.add_parser("layout", help="fit translated text to Clean-page bubbles")
+    layout.add_argument("project", type=Path)
+    layout.add_argument("--page")
+    layout.add_argument("--font", type=Path)
+
+    render = commands.add_parser("render", help="render a single translated Clean page")
+    render.add_argument("project", type=Path)
+    render.add_argument("--page", required=True)
+    render.add_argument("--output", required=True, type=Path)
+    render.add_argument("--draft", action="store_true", help="preview unreviewed work")
+
+    export = commands.add_parser("export", help="export every reviewed translated page")
+    export.add_argument("project", type=Path)
+    export.add_argument("--output-dir", required=True, type=Path)
+    export.add_argument("--draft", action="store_true", help="preview unreviewed work")
+
     settings = commands.add_parser("settings", help="show or validate/update project settings")
     settings.add_argument("project", type=Path)
     settings.add_argument(
@@ -79,7 +121,7 @@ def _parser() -> argparse.ArgumentParser:
     inspect.add_argument("--json", action="store_true")
 
     commands.add_parser("schema", help="print the project JSON Schema")
-    commands.add_parser("adapters", help="list detector/OCR adapters and availability")
+    commands.add_parser("adapters", help="list detector/OCR/translator adapters and availability")
     return parser
 
 
@@ -111,6 +153,23 @@ def _summary(document: ProjectDocument) -> dict:
             for page in pages
             for region in page.active_regions()
         ),
+        "structured_pages": sum(bool(page.structure_input_hash) for page in pages),
+        "translated_regions": sum(
+            bool(region.translation and region.translation.text)
+            for page in pages
+            for region in page.active_regions()
+        ),
+        "translation_review": sum(
+            bool(
+                region.translation
+                and region.translation.status.value in {"warning", "review_required", "failed"}
+            )
+            for page in pages
+            for region in page.active_regions()
+        ),
+        "laid_out_regions": sum(
+            region.layout is not None for page in pages for region in page.active_regions()
+        ),
     }
 
 
@@ -128,6 +187,7 @@ def _adapter_summary() -> dict:
     return {
         "detectors": serialise(default_registry.list_detectors()),
         "ocr": serialise(default_registry.list_ocr()),
+        "translators": serialise(default_registry.list_translators()),
     }
 
 
@@ -244,6 +304,53 @@ def main(argv: list[str] | None = None) -> int:
                     ensure_ascii=False,
                 )
             )
+        elif args.command == "analyze":
+            result = (
+                workflow.analyze_structure(args.page, force=args.force)
+                if args.page
+                else workflow.analyze_all(force=args.force)
+            )
+            print(json.dumps(asdict(result), indent=2, ensure_ascii=False))
+        elif args.command == "translate":
+            if args.region and not args.page:
+                raise ValueError("--region requires --page")
+            if args.model is not None:
+                document.project.settings.translator_model = args.model
+                document.save()
+            result = (
+                workflow.translate_page(
+                    args.page,
+                    adapter_id=args.adapter,
+                    force=args.force,
+                    region_ids=(args.region,) if args.region else None,
+                )
+                if args.page
+                else workflow.translate_all(adapter_id=args.adapter, force=args.force)
+            )
+            print(json.dumps(asdict(result), indent=2, ensure_ascii=False))
+        elif args.command == "set-translation":
+            workflow.set_translation(
+                args.page, args.region, args.text, confirmed=not args.draft
+            )
+            print(json.dumps({"page": args.page, "region": args.region, "saved": True}))
+        elif args.command == "validate":
+            result = workflow.validate_page(args.page) if args.page else workflow.validate_all()
+            print(json.dumps(asdict(result), indent=2, ensure_ascii=False))
+        elif args.command == "layout":
+            result = (
+                workflow.plan_layout_page(args.page, font_path=args.font)
+                if args.page
+                else workflow.layout_all(font_path=args.font)
+            )
+            print(json.dumps(asdict(result), indent=2, ensure_ascii=False))
+        elif args.command == "render":
+            result = workflow.render_page(
+                args.page, args.output, allow_unreviewed=args.draft
+            )
+            print(json.dumps({"path": str(result.path), "rendered_regions": result.rendered_regions}, indent=2))
+        elif args.command == "export":
+            result = workflow.export_all(args.output_dir, allow_unreviewed=args.draft)
+            print(json.dumps(asdict(result), indent=2, ensure_ascii=False))
         elif args.command == "settings":
             print(
                 json.dumps(

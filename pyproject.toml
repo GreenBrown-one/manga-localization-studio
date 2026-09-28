@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "manga-localization-studio"
-version = "0.2.0"
-description = "Local-first desktop workflow for manga pairing, registration, text detection, and OCR review."
+version = "0.3.0"
+description = "Local-first desktop workflow for manga localization and editable review."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 license = { text = "MIT" }

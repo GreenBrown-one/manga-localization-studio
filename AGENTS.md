@@ -1,8 +1,9 @@
 # Contributor instructions for coding agents
 
-The committed baseline is milestone M0 + M1 + M2. Do not implement panels/reading order,
-translation, validation, layout, rendering, or export (M3-M8) until the user explicitly authorizes
-the next milestone after reviewing `docs/milestones/M2-acceptance.md`.
+The published baseline is milestone M0 + M1 + M2. The user authorised local M3–M8 development
+and real-page testing on 2026-09-27. Work in the 0.3.0 candidate remains subject to the measured
+acceptance record in `docs/milestones/M3-M8-local-preview.md`; do not describe it as a published
+or fully accepted release.
 
 Preserve these invariants:
 

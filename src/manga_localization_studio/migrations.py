@@ -33,8 +33,39 @@ def _migrate_1_0_to_2_0(raw: dict[str, Any]) -> dict[str, Any]:
     return migrated
 
 
+def _migrate_2_0_to_3_0(raw: dict[str, Any]) -> dict[str, Any]:
+    """Add editable structure, translation and layout state without changing M2 evidence."""
+
+    migrated = deepcopy(raw)
+    migrated["schema_version"] = "3.0"
+    migrated["app_version"] = APP_VERSION
+    migrated.setdefault("glossary", {})
+    migrated.setdefault("characters", [])
+    migrated.setdefault("story", {})
+
+    settings = migrated.setdefault("settings", {})
+    settings.setdefault("translator_adapter_id", "local_openai")
+    settings.setdefault("translator_model", "")
+    settings.setdefault("translator_base_url", "http://127.0.0.1:11434/v1")
+    settings.setdefault("translation_context_window", 8)
+
+    for page in migrated.get("pages", []):
+        page.setdefault("panels", [])
+        page.setdefault("bubbles", [])
+        page.setdefault("reading_order", [])
+        page.setdefault("structure_input_hash", None)
+        for region in page.get("regions", []):
+            region.setdefault("panel_id", None)
+            region.setdefault("bubble_id", None)
+            region.setdefault("reading_order_index", None)
+            region.setdefault("translation", None)
+            region.setdefault("layout", None)
+    return migrated
+
+
 MIGRATIONS = {
     "1.0": _migrate_1_0_to_2_0,
+    "2.0": _migrate_2_0_to_3_0,
 }
 
 

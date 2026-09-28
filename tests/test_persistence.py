@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from manga_localization_studio.errors import ProjectValidationError
+from manga_localization_studio.models import ImageSize, Page
 from manga_localization_studio.persistence import ProjectDocument
 from manga_localization_studio.workflow import ProjectWorkflow
 
@@ -35,6 +36,30 @@ def test_save_is_valid_utf8_json(tmp_path: Path) -> None:
     assert raw["name"] == "中文项目"
 
 
+def test_create_refuses_existing_project_without_changing_it(tmp_path: Path) -> None:
+    path = tmp_path / "project.json"
+    document = ProjectDocument.create(path, "Original")
+    document.project.name = "Manually edited"
+    document.save()
+    before = path.read_bytes()
+
+    with pytest.raises(ProjectValidationError, match="already exists"):
+        ProjectDocument.create(path, "Replacement")
+
+    assert path.read_bytes() == before
+
+
+def test_create_refuses_existing_malformed_file_without_changing_it(tmp_path: Path) -> None:
+    path = tmp_path / "project.json"
+    path.write_bytes(b"manual data, even if not valid JSON")
+    before = path.read_bytes()
+
+    with pytest.raises(ProjectValidationError, match="already exists"):
+        ProjectDocument.create(path, "Replacement")
+
+    assert path.read_bytes() == before
+
+
 def test_invalid_project_is_reported_as_typed_error(tmp_path: Path) -> None:
     path = tmp_path / "project.json"
     path.write_text('{"schema_version": "999"}', encoding="utf-8")
@@ -50,3 +75,16 @@ def test_paths_inside_project_are_stored_relatively(tmp_path: Path) -> None:
     nested.touch()
     assert document.store_path(nested) == "original/001.png"
     assert document.resolve_path("original/001.png") == nested.resolve()
+
+
+def test_invalid_nested_edit_does_not_replace_saved_project(tmp_path: Path) -> None:
+    path = tmp_path / "project.json"
+    document = ProjectDocument.create(path, "Safe save")
+    original = path.read_bytes()
+    page = Page(id="page_1", source_path="original/001.png", source_size=ImageSize(width=10, height=10))
+    document.project.pages.append(page)
+    page.reading_order.append("missing_region")
+
+    with pytest.raises(ProjectValidationError, match="Cannot save invalid project"):
+        document.save()
+    assert path.read_bytes() == original

@@ -15,8 +15,8 @@ from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-APP_VERSION = "0.2.0"
-PROJECT_SCHEMA_VERSION = "2.0"
+APP_VERSION = "0.3.0"
+PROJECT_SCHEMA_VERSION = "3.0"
 
 
 def utc_now() -> datetime:
@@ -45,6 +45,29 @@ class OCRStatus(StrEnum):
     REVIEW_REQUIRED = "review_required"
     FAILED = "failed"
     MANUAL_CONFIRMED = "manual_confirmed"
+
+
+class TranslationStatus(StrEnum):
+    PENDING = "pending"
+    TRANSLATED = "translated"
+    VALIDATED = "validated"
+    WARNING = "warning"
+    REVIEW_REQUIRED = "review_required"
+    MANUAL_CONFIRMED = "manual_confirmed"
+    FAILED = "failed"
+
+
+class BubbleKind(StrEnum):
+    SPEECH = "speech"
+    NARRATION = "narration"
+    SFX = "sfx"
+    UNKNOWN = "unknown"
+
+
+class FactStatus(StrEnum):
+    CONFIRMED = "confirmed"
+    INFERRED = "inferred"
+    UNKNOWN = "unknown"
 
 
 class TextOrientation(StrEnum):
@@ -133,6 +156,82 @@ class RegistrationRecord(StrictModel):
         return self
 
 
+class Panel(StrictModel):
+    """A page panel; layout geometry is expressed in Clean coordinates."""
+
+    id: str = Field(min_length=1, max_length=200)
+    clean_bbox: BoundingBox
+    source_bbox: BoundingBox | None = None
+    confidence: Annotated[float, Field(ge=0, le=1)] = 0.0
+    status: ProcessingStatus = ProcessingStatus.NEEDS_REVIEW
+
+
+class Bubble(StrictModel):
+    """A candidate text container in Clean coordinates."""
+
+    id: str = Field(min_length=1, max_length=200)
+    panel_id: str | None = None
+    polygon: list[tuple[int, int]] = Field(min_length=3)
+    safe_polygon: list[tuple[int, int]] = Field(default_factory=list)
+    kind: BubbleKind = BubbleKind.UNKNOWN
+    confidence: Annotated[float, Field(ge=0, le=1)] = 0.0
+    status: ProcessingStatus = ProcessingStatus.NEEDS_REVIEW
+
+    @field_validator("polygon", "safe_polygon")
+    @classmethod
+    def nonnegative_points(cls, value: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        if any(x < 0 or y < 0 for x, y in value):
+            raise ValueError("polygon coordinates must be nonnegative")
+        if value and len(value) < 3:
+            raise ValueError("a nonempty polygon needs at least three points")
+        return value
+
+
+class TranslationRecord(StrictModel):
+    text: str = ""
+    status: TranslationStatus = TranslationStatus.PENDING
+    adapter_id: str | None = None
+    adapter_version: str | None = None
+    model: str | None = None
+    input_hash: str | None = None
+    source_text_snapshot: str = ""
+    warnings: list[str] = Field(default_factory=list)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class LayoutRecord(StrictModel):
+    """Deterministic editable drawing parameters, always in Clean coordinates."""
+
+    clean_bbox: BoundingBox
+    lines: list[str] = Field(default_factory=list)
+    orientation: TextOrientation = TextOrientation.HORIZONTAL
+    font_path: str
+    font_size: Annotated[int, Field(gt=0)]
+    line_spacing: Annotated[float, Field(gt=0)] = 1.2
+    rotation_degrees: float = 0.0
+    fill: str = "#000000"
+    stroke_fill: str = "#ffffff"
+    stroke_width: Annotated[int, Field(ge=0)] = 0
+    status: ProcessingStatus = ProcessingStatus.NEEDS_REVIEW
+    warning: str | None = None
+
+
+class CharacterMemory(StrictModel):
+    id: str = Field(min_length=1, max_length=200)
+    jp_name: str = ""
+    zh_name: str = ""
+    gender: str | None = None
+    gender_status: FactStatus = FactStatus.UNKNOWN
+    speech_style: str | None = None
+
+
+class StoryMemory(StrictModel):
+    chapter_summary: str = ""
+    recent_dialogue: list[str] = Field(default_factory=list)
+    important_events: list[str] = Field(default_factory=list)
+    relationships: list[str] = Field(default_factory=list)
+
+
 class TextRegion(StrictModel):
     """Durable detector/OCR output with a permanent region ID."""
 
@@ -156,6 +255,11 @@ class TextRegion(StrictModel):
     ocr_confidence: Annotated[float | None, Field(ge=0, le=1)] = None
     cross_check_adapter_id: str | None = None
     cross_check_text: str | None = None
+    panel_id: str | None = None
+    bubble_id: str | None = None
+    reading_order_index: Annotated[int | None, Field(ge=0)] = None
+    translation: TranslationRecord | None = None
+    layout: LayoutRecord | None = None
     warnings: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
@@ -206,6 +310,10 @@ class Page(StrictModel):
     pairing_status: ProcessingStatus = ProcessingStatus.PENDING
     registration: RegistrationRecord | None = None
     regions: list[TextRegion] = Field(default_factory=list)
+    panels: list[Panel] = Field(default_factory=list)
+    bubbles: list[Bubble] = Field(default_factory=list)
+    reading_order: list[str] = Field(default_factory=list)
+    structure_input_hash: str | None = None
     next_region_index: Annotated[int, Field(ge=1)] = 1
     detection_run: DetectionRunRecord | None = None
     ocr_run: OCRRunRecord | None = None
@@ -233,7 +341,21 @@ class Page(StrictModel):
         region_ids = [region.id for region in self.regions]
         if len(region_ids) != len(set(region_ids)):
             raise ValueError("region IDs must be unique within a page")
+        panel_ids = [panel.id for panel in self.panels]
+        bubble_ids = [bubble.id for bubble in self.bubbles]
+        if len(panel_ids) != len(set(panel_ids)) or len(bubble_ids) != len(set(bubble_ids)):
+            raise ValueError("panel and bubble IDs must be unique within a page")
+        if len(self.reading_order) != len(set(self.reading_order)):
+            raise ValueError("reading order cannot repeat a region")
+        if any(region_id not in region_ids for region_id in self.reading_order):
+            raise ValueError("reading order references an unknown region")
+        if any(bubble.panel_id is not None and bubble.panel_id not in panel_ids for bubble in self.bubbles):
+            raise ValueError("bubble references an unknown panel")
         for region in self.regions:
+            if region.panel_id is not None and region.panel_id not in panel_ids:
+                raise ValueError(f"region {region.id!r} references an unknown panel")
+            if region.bubble_id is not None and region.bubble_id not in bubble_ids:
+                raise ValueError(f"region {region.id!r} references an unknown bubble")
             source = region.source_bbox
             if region.detection_status is not ProcessingStatus.NEEDS_REVIEW and (
                 source.x2 > self.source_size.width or source.y2 > self.source_size.height
@@ -284,6 +406,10 @@ class ProjectSettings(StrictModel):
     detection_padding: Annotated[int, Field(ge=0, le=200)] = 8
     detection_match_iou: Annotated[float, Field(ge=0, le=1)] = 0.35
     ocr_cross_check_threshold: Annotated[float, Field(ge=0, le=1)] = 0.82
+    translator_adapter_id: str = "local_openai"
+    translator_model: str = ""
+    translator_base_url: str = "http://127.0.0.1:11434/v1"
+    translation_context_window: Annotated[int, Field(ge=0, le=30)] = 8
 
     @model_validator(mode="after")
     def validate_settings(self) -> ProjectSettings:
@@ -308,6 +434,9 @@ class Project(StrictModel):
     clean_dir: str | None = None
     pages: list[Page] = Field(default_factory=list)
     settings: ProjectSettings = Field(default_factory=ProjectSettings)
+    glossary: dict[str, str] = Field(default_factory=dict)
+    characters: list[CharacterMemory] = Field(default_factory=list)
+    story: StoryMemory = Field(default_factory=StoryMemory)
 
     @field_validator("schema_version")
     @classmethod

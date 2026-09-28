@@ -29,7 +29,23 @@ class ProjectDocument:
         target = Path(path).expanduser().resolve()
         target.parent.mkdir(parents=True, exist_ok=True)
         document = cls(project=Project(name=name), path=target)
-        document.save()
+        document.project.touch()
+        payload = document.project.model_dump_json(indent=2) + "\n"
+        # Exclusive creation closes the check-then-write race. A normal save is
+        # intentionally reserved for a document that was already opened.
+        try:
+            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError as exc:
+            raise ProjectValidationError(f"Project already exists: {target}") from exc
+        except OSError as exc:
+            raise ProjectValidationError(f"Cannot create project {target}: {exc}") from exc
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+                output.write(payload)
+                output.flush()
+                os.fsync(output.fileno())
+        except OSError as exc:
+            raise ProjectValidationError(f"Cannot create project {target}: {exc}") from exc
         return document
 
     @classmethod
@@ -45,8 +61,14 @@ class ProjectDocument:
 
     def save(self) -> None:
         self.project.touch()
+        try:
+            # In-place edits to nested lists and dictionaries bypass assignment validation.
+            # Revalidate the whole document before replacing the last good on-disk copy.
+            validated = Project.model_validate(self.project.model_dump(mode="python"))
+        except ValidationError as exc:
+            raise ProjectValidationError(f"Cannot save invalid project {self.path}: {exc}") from exc
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = self.project.model_dump_json(indent=2)
+        payload = validated.model_dump_json(indent=2)
         temporary = self.path.with_suffix(self.path.suffix + ".tmp")
         try:
             temporary.write_text(payload + "\n", encoding="utf-8")

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+from hashlib import sha256
 from pathlib import Path
 
+from PIL import ImageColor, ImageFont
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
@@ -14,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -29,13 +32,17 @@ from PySide6.QtWidgets import (
 )
 
 from ..adapters import default_registry
+from ..adapters.translators.local_openai import completion_url
 from ..errors import MangaLocalizationError, RegistrationError
 from ..imaging import list_images
-from ..models import APP_VERSION, ProcessingStatus
+from ..invalidation import invalidate_translation
+from ..models import APP_VERSION, BoundingBox, LayoutRecord, ProcessingStatus, TranslationStatus
 from ..persistence import ProjectDocument
+from ..structure import add_bubble, assign_region, set_bubble_polygon, set_reading_order
 from ..workflow import ProjectWorkflow
 from .commands import EditRegionTextCommand, ManualPairCommand
 from .image_view import ImageView
+from .localization_panel import LocalizationPanel
 from .m2_panel import M2Panel
 
 LOGGER = logging.getLogger("manga_localization_studio.gui")
@@ -101,6 +108,9 @@ class MainWindow(QMainWindow):
         self.ocr_all_action = QAction("OCR 全部", self)
         self.ocr_all_action.triggered.connect(self.recognize_all_pages)
 
+        self.local_model_action = QAction("设置本地翻译模型", self)
+        self.local_model_action.triggered.connect(self.configure_local_model)
+
         self.undo_action = self.undo_stack.createUndoAction(self, "撤销")
         self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
         self.redo_action = self.undo_stack.createRedoAction(self, "重做")
@@ -133,6 +143,8 @@ class MainWindow(QMainWindow):
                 self.ocr_all_action,
             ]
         )
+        localization_menu = self.menuBar().addMenu("M3–M8 汉化")
+        localization_menu.addAction(self.local_model_action)
         help_menu = self.menuBar().addMenu("帮助")
         help_menu.addAction(self.about_action)
 
@@ -211,9 +223,8 @@ class MainWindow(QMainWindow):
         manual_layout.addWidget(self.manual_pair_button)
 
         self.phase_label = QLabel(
-            "当前公开版本：M0 + M1 + M2\n"
-            "已提供项目管理、页面配对、图像配准、文字检测与日文 OCR 校对。\n"
-            "翻译、阅读顺序、排版和导出尚未实现。"
+            "本地工作流：配对、配准、检测、OCR、结构分析、翻译、排版与导出。\n"
+            "模型译文与自动排版应人工检查；导出只接受完成复核的页面。"
         )
         self.phase_label.setWordWrap(True)
         self.phase_label.setStyleSheet("padding: 10px; background: #edf4ff; color: #204a87")
@@ -233,10 +244,33 @@ class MainWindow(QMainWindow):
         self.m2_panel.text_confirmed.connect(self.confirm_region_text)
         self.original_view.region_selected.connect(self.m2_panel.select_region)
 
+        self.localization_panel = LocalizationPanel()
+        self.localization_panel.region_selected.connect(self.original_view.select_region)
+        self.localization_panel.region_selected.connect(self.m2_panel.select_region)
+        self.original_view.region_selected.connect(self.localization_panel.select_region)
+        self.m2_panel.region_selected.connect(self.localization_panel.select_region)
+        self.localization_panel.analyze_requested.connect(self.analyze_current_page)
+        self.localization_panel.translate_page_requested.connect(self.translate_current_page)
+        self.localization_panel.translate_region_requested.connect(self.translate_current_region)
+        self.localization_panel.validate_requested.connect(self.validate_current_page)
+        self.localization_panel.layout_requested.connect(self.layout_current_page)
+        self.localization_panel.preview_requested.connect(self.preview_current_page)
+        self.localization_panel.export_requested.connect(self.export_current_page)
+        self.localization_panel.export_all_requested.connect(self.export_all_pages)
+        self.localization_panel.source_text_saved.connect(self.save_localization_source)
+        self.localization_panel.translation_saved.connect(self.save_region_translation)
+        self.localization_panel.reading_order_requested.connect(self.save_reading_order)
+        self.localization_panel.association_requested.connect(self.save_region_association)
+        self.localization_panel.bubble_geometry_requested.connect(self.save_bubble_geometry)
+        self.localization_panel.bubble_add_requested.connect(self.add_bubble_geometry)
+        self.localization_panel.layout_saved.connect(self.save_region_layout)
+        self.localization_panel.glossary_saved.connect(self.save_glossary_entry)
+
         self.details_tabs = QTabWidget()
         self.details_tabs.setMinimumWidth(380)
         self.details_tabs.addTab(page_details, "页面 / M1")
         self.details_tabs.addTab(self.m2_panel, "文字 / M2")
+        self.details_tabs.addTab(self.localization_panel, "汉化 / M3–M8")
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self.page_list)
@@ -260,10 +294,12 @@ class MainWindow(QMainWindow):
             self.detect_all_action,
             self.ocr_action,
             self.ocr_all_action,
+            self.local_model_action,
         ):
             action.setEnabled(enabled)
         self.manual_pair_button.setEnabled(enabled)
         self.m2_panel.setEnabled(enabled)
+        self.localization_panel.setEnabled(enabled)
 
     def _require_document(self) -> tuple[ProjectDocument, ProjectWorkflow] | None:
         if self.document is None or self.workflow is None:
@@ -314,6 +350,8 @@ class MainWindow(QMainWindow):
     def set_document(self, document: ProjectDocument) -> None:
         self.document = document
         self.workflow = ProjectWorkflow(document)
+        self.localization_panel.set_document(document)
+        self._preview_page_id: str | None = None
         self.undo_stack.clear()
         self.undo_stack.setClean()
         self._set_project_actions_enabled(True)
@@ -606,6 +644,429 @@ class MainWindow(QMainWindow):
         except (MangaLocalizationError, KeyError, ValueError) as exc:
             self._show_error("无法保存校对文本", exc)
 
+    def _preview_path(self, page_id: str) -> Path:
+        assert self.document is not None
+        token = sha256(page_id.encode("utf-8")).hexdigest()[:20]
+        return self.document.root / ".cache" / "previews" / f"{token}.png"
+
+    def _refresh_preview_if_needed(self) -> None:
+        if self.document is None or self.workflow is None or self._preview_page_id is None:
+            return
+        try:
+            self.workflow.render_page(
+                self._preview_page_id,
+                self._preview_path(self._preview_page_id),
+                allow_unreviewed=True,
+            )
+        except Exception:
+            # An edit can make the translation/layout incomplete. Hide the
+            # stale preview while preserving the last file for inspection.
+            self._preview_page_id = None
+
+    def _current_localization_page(self) -> tuple[ProjectDocument, ProjectWorkflow, str] | None:
+        required = self._require_document()
+        page_id = self._current_page_id()
+        if required is None or page_id is None:
+            return None
+        return required[0], required[1], page_id
+
+    def _refresh_localization(self, page_id: str, region_id: str | None = None) -> None:
+        self.refresh_all(select_page_id=page_id)
+        if region_id is not None:
+            self.localization_panel.select_region(region_id)
+
+    def configure_local_model(self) -> bool:
+        required = self._require_document()
+        if required is None:
+            return False
+        document = required[0]
+        settings = document.project.settings
+        model, accepted = QInputDialog.getText(
+            self,
+            "选择本机模型",
+            "本机服务提供的模型名称：",
+            QLineEdit.EchoMode.Normal,
+            settings.translator_model,
+        )
+        if not accepted:
+            return False
+        model = model.strip()
+        if not model:
+            QMessageBox.information(self, "需要模型名称", "请填写已在本机服务中安装的模型名称。")
+            return False
+        base_url, accepted = QInputDialog.getText(
+            self,
+            "本机模型服务",
+            "OpenAI 兼容服务地址（仅允许本机回环 IP）：",
+            QLineEdit.EchoMode.Normal,
+            settings.translator_base_url,
+        )
+        if not accepted:
+            return False
+        try:
+            completion_url(base_url)
+            old = (
+                settings.translator_adapter_id,
+                settings.translator_model,
+                settings.translator_base_url,
+            )
+            settings.translator_adapter_id = "local_openai"
+            settings.translator_model = model
+            settings.translator_base_url = base_url.strip()
+            try:
+                document.save()
+            except Exception:
+                (
+                    settings.translator_adapter_id,
+                    settings.translator_model,
+                    settings.translator_base_url,
+                ) = old
+                raise
+        except Exception as exc:
+            self._show_error("本地模型设置失败", exc)
+            return False
+        self.statusBar().showMessage(f"已选择本机模型：{model}", 5000)
+        return True
+
+    def _ensure_local_model(self) -> bool:
+        if self.document is None:
+            return False
+        settings = self.document.project.settings
+        if settings.translator_adapter_id != "local_openai" or not settings.translator_model.strip():
+            return self.configure_local_model()
+        try:
+            completion_url(settings.translator_base_url)
+        except ValueError:
+            return self.configure_local_model()
+        return True
+
+    def analyze_current_page(self) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        _, workflow, page_id = current
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = workflow.analyze_structure(page_id)
+            self._refresh_localization(page_id)
+            self.statusBar().showMessage(
+                f"结构分析：{result.panels} 分格、{result.bubbles} 气泡；{result.status.value}",
+                6000,
+            )
+        except Exception as exc:
+            self._show_error("结构分析失败", exc)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _translate_selection(self, region_ids: tuple[str, ...] | None) -> None:
+        current = self._current_localization_page()
+        if current is None or not self._ensure_local_model():
+            return
+        _, workflow, page_id = current
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self.statusBar().showMessage("正在使用所选本机模型翻译…")
+        QApplication.processEvents()
+        try:
+            result = workflow.translate_page(
+                page_id,
+                adapter_id="local_openai",
+                region_ids=region_ids,
+            )
+            self._refresh_localization(page_id, region_ids[0] if region_ids else None)
+            self.statusBar().showMessage(
+                f"翻译：{result.translated} 完成，{result.warnings + result.review_required} 待复核，"
+                f"{result.failed} 失败，{result.cached} 缓存。",
+                7000,
+            )
+        except Exception as exc:
+            self._show_error("本地翻译失败", exc)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def translate_current_page(self) -> None:
+        self._translate_selection(None)
+
+    def translate_current_region(self, region_id: str) -> None:
+        self._translate_selection((region_id,))
+
+    def validate_current_page(self) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        _, workflow, page_id = current
+        try:
+            result = workflow.validate_page(page_id)
+            self._refresh_localization(page_id)
+            self.statusBar().showMessage(
+                f"译文检查：通过 {result.validated}，待复核 {result.needs_review}，跳过 {result.skipped}。",
+                6000,
+            )
+        except Exception as exc:
+            self._show_error("译文检查失败", exc)
+
+    def layout_current_page(self) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        _, workflow, page_id = current
+        font_path = self.localization_panel.font_path_edit.text().strip() or None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = workflow.plan_layout_page(page_id, font_path=font_path)
+            self._refresh_localization(page_id)
+            self.statusBar().showMessage(
+                f"自动排版：就绪 {result.ready}，待复核 {result.needs_review}。", 6000
+            )
+        except Exception as exc:
+            self._show_error("自动排版失败", exc)
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def preview_current_page(self) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        document, workflow, page_id = current
+        page = document.project.page_by_id(page_id)
+        try:
+            result = workflow.render_page(
+                page_id, self._preview_path(page_id), allow_unreviewed=True
+            )
+            self._preview_page_id = page_id
+            self.localization_panel.set_preview_paths(
+                document.resolve_path(page.source_path),
+                document.resolve_path(page.clean_path),
+                result.path,
+            )
+            self.localization_panel.preview_combo.setCurrentIndex(
+                self.localization_panel.preview_combo.findData("Translated")
+            )
+            self.statusBar().showMessage("已生成工作预览；未复核内容只供检查。", 6000)
+        except Exception as exc:
+            self._preview_page_id = None
+            self._show_error("预览失败；请先保存译文并排版", exc)
+
+    def export_current_page(self) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        document, workflow, page_id = current
+        index = next(
+            i for i, page in enumerate(document.project.pages, start=1) if page.id == page_id
+        )
+        proposed = document.root / "exports" / f"{index:04d}-{page_id}.png"
+        selected, _ = QFileDialog.getSaveFileName(
+            self, "导出已复核页面", str(proposed), "PNG 图片 (*.png)"
+        )
+        if not selected:
+            return
+        try:
+            result = workflow.render_page(page_id, selected, allow_unreviewed=False)
+            self.statusBar().showMessage(f"已导出 {result.path}", 7000)
+        except Exception as exc:
+            self._show_error("导出失败；检查译文与排版复核状态", exc)
+
+    def export_all_pages(self) -> None:
+        required = self._require_document()
+        if required is None:
+            return
+        document, workflow = required
+        folder = QFileDialog.getExistingDirectory(self, "选择整卷导出文件夹")
+        if not folder:
+            return
+        total = sum(page.clean_path is not None for page in document.project.pages)
+        if not total:
+            QMessageBox.information(self, "没有可导出页面", "请先配对 Clean 页面。")
+            return
+        dialog = QProgressDialog("正在导出已复核页面…", "取消", 0, total, self)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(0)
+
+        def progress(index: int, count: int, page_id: str) -> bool:
+            dialog.setMaximum(count)
+            dialog.setValue(index - 1)
+            dialog.setLabelText(f"正在导出 {index}/{count}：{page_id}")
+            QApplication.processEvents()
+            return not dialog.wasCanceled()
+
+        try:
+            summary = workflow.export_all(folder, allow_unreviewed=False, progress=progress)
+            dialog.setValue(summary.attempted)
+            self.refresh_all()
+            details = "\n".join(summary.details[:5])
+            QMessageBox.information(
+                self,
+                "整卷导出结束",
+                f"尝试 {summary.attempted} 页：成功 {summary.succeeded}，"
+                f"待复核 {summary.needs_review}，失败 {summary.failed}。"
+                + (f"\n{details}" if details else ""),
+            )
+        except Exception as exc:
+            self._show_error("整卷导出失败", exc)
+        finally:
+            dialog.close()
+
+    def save_localization_source(self, region_id: str, text: str) -> None:
+        self.confirm_region_text(region_id, text)
+        self.localization_panel.select_region(region_id)
+
+    def save_region_translation(self, region_id: str, text: str, confirmed: bool) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        _, workflow, page_id = current
+        try:
+            workflow.set_translation(page_id, region_id, text, confirmed=confirmed)
+            self._refresh_localization(page_id, region_id)
+            self.statusBar().showMessage(
+                "译文已人工确认" if confirmed else "译文草稿已保存，仍需复核", 5000
+            )
+        except Exception as exc:
+            self._show_error("保存译文失败", exc)
+
+    def save_reading_order(self, region_ids: list[str]) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        document, _, page_id = current
+        try:
+            set_reading_order(document, page_id, region_ids)
+            self._refresh_localization(page_id)
+            self.statusBar().showMessage("阅读顺序已保存", 5000)
+        except Exception as exc:
+            self._show_error("保存阅读顺序失败", exc)
+
+    def save_region_association(
+        self, region_id: str, panel_id: str | None, bubble_id: str | None
+    ) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        document, _, page_id = current
+        try:
+            assign_region(
+                document, page_id, region_id, panel_id=panel_id, bubble_id=bubble_id
+            )
+            self._refresh_localization(page_id, region_id)
+            self.statusBar().showMessage("区域关联已保存", 5000)
+        except Exception as exc:
+            self._show_error("保存区域关联失败", exc)
+
+    def save_bubble_geometry(
+        self,
+        bubble_id: str,
+        polygon: list[tuple[int, int]],
+        safe_polygon: list[tuple[int, int]],
+        kind: object,
+    ) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        document, _, page_id = current
+        try:
+            set_bubble_polygon(
+                document, page_id, bubble_id, polygon, safe_polygon, kind=kind
+            )
+            self._refresh_localization(page_id)
+            self.statusBar().showMessage("气泡范围已保存", 5000)
+        except Exception as exc:
+            self._show_error("保存气泡范围失败", exc)
+
+    def add_bubble_geometry(
+        self,
+        polygon: list[tuple[int, int]],
+        safe_polygon: list[tuple[int, int]],
+        kind: object,
+    ) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        document, _, page_id = current
+        try:
+            bubble = add_bubble(document, page_id, polygon, safe_polygon, kind=kind)
+            self._refresh_localization(page_id)
+            index = self.localization_panel.bubble_combo.findData(bubble.id)
+            if index >= 0:
+                self.localization_panel.bubble_combo.setCurrentIndex(index)
+            self.statusBar().showMessage("已新增气泡", 5000)
+        except Exception as exc:
+            self._show_error("新增气泡失败", exc)
+
+    def save_region_layout(self, region_id: str, payload: object) -> None:
+        current = self._current_localization_page()
+        if current is None:
+            return
+        document, _, page_id = current
+        try:
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid layout values")
+            region = document.project.page_by_id(page_id).region_by_id(region_id)
+            if region.translation is None or not region.translation.text.strip():
+                raise ValueError("Save a translation before editing its layout")
+            lines = payload["lines"]
+            planned = "".join(char for line in lines for char in line if not char.isspace())
+            translated = "".join(char for char in region.translation.text if not char.isspace())
+            if planned != translated:
+                raise ValueError("Layout lines must match the saved translation")
+            box = BoundingBox.model_validate(payload["clean_bbox"])
+            size = document.project.page_by_id(page_id).clean_size
+            if size is None or box.x2 > size.width or box.y2 > size.height:
+                raise ValueError("Layout box exceeds Clean image bounds")
+            font_path = str(payload["font_path"])
+            ImageFont.truetype(font_path, int(payload["font_size"]))
+            ImageColor.getrgb(str(payload["fill"]))
+            ImageColor.getrgb(str(payload["stroke_fill"]))
+            confirmed = payload["confirmed"] is True
+            region.layout = LayoutRecord(
+                clean_bbox=box,
+                lines=lines,
+                orientation=payload["orientation"],
+                font_path=font_path,
+                font_size=payload["font_size"],
+                line_spacing=payload["line_spacing"],
+                rotation_degrees=payload["rotation_degrees"],
+                fill=payload["fill"],
+                stroke_fill=payload["stroke_fill"],
+                stroke_width=payload["stroke_width"],
+                status=(
+                    ProcessingStatus.MANUAL_CONFIRMED
+                    if confirmed else ProcessingStatus.NEEDS_REVIEW
+                ),
+                warning=None if confirmed else "Manual layout requires review",
+            )
+            document.save()
+            self._refresh_localization(page_id, region_id)
+            self.statusBar().showMessage(
+                "排版已人工确认" if confirmed else "排版草稿已保存，仍需复核", 5000
+            )
+        except Exception as exc:
+            self._show_error("保存排版失败", exc)
+
+    def save_glossary_entry(self, japanese: str, chinese: str) -> None:
+        required = self._require_document()
+        if required is None:
+            return
+        document = required[0]
+        try:
+            previous = document.project.glossary.get(japanese)
+            document.project.glossary[japanese] = chinese
+            if previous != chinese:
+                for page in document.project.pages:
+                    for region in page.active_regions():
+                        if (
+                            japanese in region.source_text
+                            and region.translation is not None
+                            and region.translation.status is not TranslationStatus.MANUAL_CONFIRMED
+                        ):
+                            invalidate_translation(region, f"glossary term {japanese} changed")
+            document.save()
+            page_id = self._current_page_id()
+            self.localization_panel.set_document(document)
+            self.refresh_all(select_page_id=page_id)
+            self.statusBar().showMessage("术语已保存；相关模型译文需重新复核", 5000)
+        except Exception as exc:
+            self._show_error("保存术语失败", exc)
+
     def apply_manual_pair(self) -> None:
         required = self._require_document()
         page_id = self._current_page_id()
@@ -621,6 +1082,7 @@ class MainWindow(QMainWindow):
             self._show_error("无法修改配对", exc)
 
     def refresh_all(self, select_page_id: str | None = None) -> None:
+        self._refresh_preview_if_needed()
         previous = select_page_id or self._current_page_id()
         self.page_list.blockSignals(True)
         self.page_list.clear()
@@ -678,13 +1140,17 @@ class MainWindow(QMainWindow):
         if current is None or self.document is None:
             self._show_page(None)
             return
-        self._show_page(current.data(Qt.ItemDataRole.UserRole))
+        page_id = current.data(Qt.ItemDataRole.UserRole)
+        if self._preview_page_id != page_id:
+            self._preview_page_id = None
+        self._show_page(page_id)
 
     def _show_page(self, page_id: str | None) -> None:
         if self.document is None or page_id is None:
             self.original_view.set_image(None)
             self.clean_view.set_image(None)
             self.m2_panel.set_page(None)
+            self.localization_panel.set_page(None)
             for label in (
                 self.page_id_label,
                 self.source_label,
@@ -709,6 +1175,11 @@ class MainWindow(QMainWindow):
             ocr_id=settings.ocr_adapter_id,
             cross_check_id=settings.cross_check_ocr_adapter_id,
         )
+        self.localization_panel.set_page(page)
+        if self._preview_page_id == page_id:
+            preview = self._preview_path(page_id)
+            if preview.is_file():
+                self.localization_panel.set_preview_paths(source_path, clean_path, preview)
         self.page_id_label.setText(page.id)
         self.source_label.setText(page.source_path)
         self.clean_label.setText(page.clean_path or "未配对")
@@ -740,10 +1211,9 @@ class MainWindow(QMainWindow):
             self,
             "关于 Manga Localization Studio",
             f"Manga Localization Studio {APP_VERSION}\n\n"
-            "本地优先的漫画本地化工作流。当前版本完成 M0 + M1 + M2：\n"
-            "项目持久化、Original/Clean 页面配对、特征配准、文字检测、\n"
-            "可替换日文 OCR 与人工复核。\n\n"
-            "本版本不包含翻译、阅读顺序、中文排版或图片导出。",
+            "本地优先的漫画本地化工作流：项目持久化、页面配对、配准、\n"
+            "文字检测、日文 OCR、分格与气泡、中文翻译、排版和导出。\n\n"
+            "自动结果须检查；仅经过复核的页面可正式导出。",
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802

@@ -12,6 +12,7 @@ from .adapters.contracts import DetectionProposal, DetectionRequest, TextDetecto
 from .cache import file_sha256, stable_hash, write_png_atomic
 from .errors import DetectionError, RegistrationError
 from .imaging import read_image
+from .invalidation import invalidate_downstream
 from .models import (
     BoundingBox,
     DetectionRunRecord,
@@ -311,6 +312,23 @@ def detect_page(
             fingerprint,
             settings.detection_match_iou,
         )
+        def region_signature(item: TextRegion) -> tuple:
+            return (
+                item.id,
+                item.active,
+                item.source_bbox.as_tuple(),
+                None if item.clean_bbox is None else item.clean_bbox.as_tuple(),
+                item.orientation,
+                item.detection_input_hash,
+            )
+
+        if (
+            page_before.detection_run is None
+            or page_before.detection_run.input_hash != fingerprint
+            or [region_signature(item) for item in page_before.regions]
+            != [region_signature(item) for item in page.regions]
+        ):
+            invalidate_downstream(page, "detection changed")
         warnings = [] if proposals else ["No text regions were detected; review this page"]
         status = ProcessingStatus.SUCCESS if proposals else ProcessingStatus.NEEDS_REVIEW
         page.detection_run = DetectionRunRecord(
@@ -328,7 +346,11 @@ def detect_page(
     except Exception as exc:
         # A detector proposal or cache write can fail after earlier proposals were
         # reconciled. Restore all page-owned M2 state before recording the failed run.
+        page.panels = page_before.panels
+        page.bubbles = page_before.bubbles
         page.regions = page_before.regions
+        page.reading_order = page_before.reading_order
+        page.structure_input_hash = page_before.structure_input_hash
         page.next_region_index = page_before.next_region_index
         page.ocr_run = page_before.ocr_run
         page.warnings = page_before.warnings

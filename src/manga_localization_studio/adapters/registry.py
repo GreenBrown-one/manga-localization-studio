@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from typing import TypeVar, cast
 
 from ..errors import AdapterUnavailableError
-from .contracts import AdapterInfo, OCRAdapter, TextDetectorAdapter
+from .contracts import AdapterInfo, OCRAdapter, TextDetectorAdapter, TranslationAdapter
 
-AdapterT = TypeVar("AdapterT", TextDetectorAdapter, OCRAdapter)
+AdapterT = TypeVar("AdapterT", TextDetectorAdapter, OCRAdapter, TranslationAdapter)
 Factory = Callable[[], AdapterT]
 AvailabilityCheck = Callable[[], tuple[bool, str | None]]
 
@@ -38,6 +38,7 @@ class AdapterRegistry:
     def __init__(self) -> None:
         self._detectors: dict[str, _Entry] = {}
         self._ocr: dict[str, _Entry] = {}
+        self._translators: dict[str, _Entry] = {}
 
     def register_detector(
         self,
@@ -59,6 +60,16 @@ class AdapterRegistry:
     ) -> None:
         self._register(self._ocr, info, factory, availability, replace)
 
+    def register_translator(
+        self,
+        info: AdapterInfo,
+        factory: Factory[TranslationAdapter],
+        availability: AvailabilityCheck = _always_available,
+        *,
+        replace: bool = False,
+    ) -> None:
+        self._register(self._translators, info, factory, availability, replace)
+
     @staticmethod
     def _register(
         destination: dict[str, _Entry],
@@ -77,6 +88,9 @@ class AdapterRegistry:
     def list_ocr(self) -> list[AdapterAvailability]:
         return self._list(self._ocr)
 
+    def list_translators(self) -> list[AdapterAvailability]:
+        return self._list(self._translators)
+
     @staticmethod
     def _list(entries: dict[str, _Entry]) -> list[AdapterAvailability]:
         result = []
@@ -90,6 +104,9 @@ class AdapterRegistry:
 
     def create_ocr(self, adapter_id: str) -> OCRAdapter:
         return cast(OCRAdapter, self._create(self._ocr, adapter_id, "OCR"))
+
+    def create_translator(self, adapter_id: str) -> TranslationAdapter:
+        return cast(TranslationAdapter, self._create(self._translators, adapter_id, "translator"))
 
     @staticmethod
     def _create(entries: dict[str, _Entry], adapter_id: str, label: str) -> object:
@@ -119,11 +136,14 @@ def _build_default_registry() -> AdapterRegistry:
     from .ocr.manga_ocr import MangaOCRAdapter, manga_ocr_availability
     from .ocr.manual import INFO as manual_info
     from .ocr.manual import ManualEntryOCR
+    from .translators.local_openai import INFO as local_openai_info
+    from .translators.local_openai import LocalOpenAITranslator
 
     registry = AdapterRegistry()
     registry.register_detector(difference_info, DifferenceDetector)
     registry.register_ocr(manual_info, ManualEntryOCR)
     registry.register_ocr(manga_ocr_info, MangaOCRAdapter, manga_ocr_availability)
+    registry.register_translator(local_openai_info, LocalOpenAITranslator)
     return registry
 
 

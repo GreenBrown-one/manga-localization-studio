@@ -164,7 +164,39 @@ full source installer adds `manga-ocr`, PyTorch and Transformers; upstream downl
 model on first use. This avoids hiding a very large ML stack in the normal Windows download while
 keeping full OCR one double-click away.
 
-## Next gate
+## 0.3.0 local workflow candidate
 
-M3 (panels, bubbles and Japanese reading order) must not begin until the M2 acceptance report has
-been reviewed and the user explicitly authorises the next milestone.
+The user authorised the local M3–M8 candidate on 2026-09-27. Schema 3.0 adds panels, bubbles,
+reading order, versioned per-region translation and layout records, a glossary, and bounded
+character/story memory. Migrations remain explicit (1.0 → 2.0 → 3.0). A whole-project validation
+pass precedes atomic save; invalid edits do not replace a valid `project.json` on disk.
+
+`structure.py` derives candidate panels and enclosed light bubble components from Clean. It maps
+regions into Clean coordinates using the persisted registration, then proposes Japanese right-to-left
+order. Missing or ambiguous geometry stays visible as `needs_review`; manual polygons, region
+associations and order are persisted. A large white panel interior can resemble a bubble, so
+real-page review is a release gate.
+
+`context.py` sends text only: same-page OCR, a bounded prior-page window, glossary, and explicitly
+confirmed information. It never turns an inferred gender or relationship into a confirmed fact.
+`translation.py` batches by permanent region ID, validates the adapter's structured response,
+stores source snapshots and content fingerprints, and protects manual translations. The first
+translator uses an OpenAI-compatible endpoint restricted to a literal loopback IP, disables proxies
+and redirects for model calls, and never sends image pixels. Runtime/model downloads are a separate
+installation step.
+
+`validation.py` flags simple structural risks such as empty/copied text, altered Arabic numbers,
+missing terms and possible negation loss. `VALIDATED` means these **rules** passed; it is not proof
+of semantic fidelity. `rendering.py` therefore requires `MANUAL_CONFIRMED` translation for formal
+export. `--draft` permits an explicitly unreviewed local preview. The renderer starts with Clean,
+clips text to the stored safe polygon, writes a separate PNG atomically, and rejects every
+Original/Clean path as an output target.
+
+`LocalizationPanel` exposes the editable records, three-image comparison and review actions.
+`MainWindow` routes its signals through the same `ProjectWorkflow` used by CLI. GUI calls to OCR and
+translation remain synchronous; large batches need worker-based progress and cancellation before
+they can be considered fully accepted desktop UX.
+
+The measured local result and remaining M3–M8 work are in
+[`M3-M8-local-preview.md`](milestones/M3-M8-local-preview.md). The 0.2.0 M2 release remains the last
+published version.

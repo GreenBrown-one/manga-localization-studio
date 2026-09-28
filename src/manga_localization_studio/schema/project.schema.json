@@ -34,6 +34,150 @@
       "title": "BoundingBox",
       "type": "object"
     },
+    "Bubble": {
+      "additionalProperties": false,
+      "description": "A candidate text container in Clean coordinates.",
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "panel_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Panel Id"
+        },
+        "polygon": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "minItems": 3,
+          "title": "Polygon",
+          "type": "array"
+        },
+        "safe_polygon": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Safe Polygon",
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/BubbleKind",
+          "default": "unknown"
+        },
+        "confidence": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "status": {
+          "$ref": "#/$defs/ProcessingStatus",
+          "default": "needs_review"
+        }
+      },
+      "required": [
+        "id",
+        "polygon"
+      ],
+      "title": "Bubble",
+      "type": "object"
+    },
+    "BubbleKind": {
+      "enum": [
+        "speech",
+        "narration",
+        "sfx",
+        "unknown"
+      ],
+      "title": "BubbleKind",
+      "type": "string"
+    },
+    "CharacterMemory": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "jp_name": {
+          "default": "",
+          "title": "Jp Name",
+          "type": "string"
+        },
+        "zh_name": {
+          "default": "",
+          "title": "Zh Name",
+          "type": "string"
+        },
+        "gender": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gender"
+        },
+        "gender_status": {
+          "$ref": "#/$defs/FactStatus",
+          "default": "unknown"
+        },
+        "speech_style": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speech Style"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "CharacterMemory",
+      "type": "object"
+    },
     "DetectionRunRecord": {
       "additionalProperties": false,
       "properties": {
@@ -80,6 +224,15 @@
       "title": "DetectionRunRecord",
       "type": "object"
     },
+    "FactStatus": {
+      "enum": [
+        "confirmed",
+        "inferred",
+        "unknown"
+      ],
+      "title": "FactStatus",
+      "type": "string"
+    },
     "ImageSize": {
       "additionalProperties": false,
       "properties": {
@@ -99,6 +252,85 @@
         "height"
       ],
       "title": "ImageSize",
+      "type": "object"
+    },
+    "LayoutRecord": {
+      "additionalProperties": false,
+      "description": "Deterministic editable drawing parameters, always in Clean coordinates.",
+      "properties": {
+        "clean_bbox": {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        "lines": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "orientation": {
+          "$ref": "#/$defs/TextOrientation",
+          "default": "horizontal"
+        },
+        "font_path": {
+          "title": "Font Path",
+          "type": "string"
+        },
+        "font_size": {
+          "exclusiveMinimum": 0,
+          "title": "Font Size",
+          "type": "integer"
+        },
+        "line_spacing": {
+          "default": 1.2,
+          "exclusiveMinimum": 0,
+          "title": "Line Spacing",
+          "type": "number"
+        },
+        "rotation_degrees": {
+          "default": 0.0,
+          "title": "Rotation Degrees",
+          "type": "number"
+        },
+        "fill": {
+          "default": "#000000",
+          "title": "Fill",
+          "type": "string"
+        },
+        "stroke_fill": {
+          "default": "#ffffff",
+          "title": "Stroke Fill",
+          "type": "string"
+        },
+        "stroke_width": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Stroke Width",
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/ProcessingStatus",
+          "default": "needs_review"
+        },
+        "warning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Warning"
+        }
+      },
+      "required": [
+        "clean_bbox",
+        "font_path",
+        "font_size"
+      ],
+      "title": "LayoutRecord",
       "type": "object"
     },
     "OCRRunRecord": {
@@ -260,6 +492,39 @@
           "title": "Regions",
           "type": "array"
         },
+        "panels": {
+          "items": {
+            "$ref": "#/$defs/Panel"
+          },
+          "title": "Panels",
+          "type": "array"
+        },
+        "bubbles": {
+          "items": {
+            "$ref": "#/$defs/Bubble"
+          },
+          "title": "Bubbles",
+          "type": "array"
+        },
+        "reading_order": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reading Order",
+          "type": "array"
+        },
+        "structure_input_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structure Input Hash"
+        },
         "next_region_index": {
           "default": 1,
           "minimum": 1,
@@ -314,6 +579,49 @@
       ],
       "title": "PairingMethod",
       "type": "string"
+    },
+    "Panel": {
+      "additionalProperties": false,
+      "description": "A page panel; layout geometry is expressed in Clean coordinates.",
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "clean_bbox": {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        "source_bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundingBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "confidence": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "status": {
+          "$ref": "#/$defs/ProcessingStatus",
+          "default": "needs_review"
+        }
+      },
+      "required": [
+        "id",
+        "clean_bbox"
+      ],
+      "title": "Panel",
+      "type": "object"
     },
     "ProcessingStatus": {
       "enum": [
@@ -430,6 +738,28 @@
           "minimum": 0,
           "title": "Ocr Cross Check Threshold",
           "type": "number"
+        },
+        "translator_adapter_id": {
+          "default": "local_openai",
+          "title": "Translator Adapter Id",
+          "type": "string"
+        },
+        "translator_model": {
+          "default": "",
+          "title": "Translator Model",
+          "type": "string"
+        },
+        "translator_base_url": {
+          "default": "http://127.0.0.1:11434/v1",
+          "title": "Translator Base Url",
+          "type": "string"
+        },
+        "translation_context_window": {
+          "default": 8,
+          "maximum": 30,
+          "minimum": 0,
+          "title": "Translation Context Window",
+          "type": "integer"
         }
       },
       "title": "ProjectSettings",
@@ -523,6 +853,39 @@
         "clean_size"
       ],
       "title": "RegistrationRecord",
+      "type": "object"
+    },
+    "StoryMemory": {
+      "additionalProperties": false,
+      "properties": {
+        "chapter_summary": {
+          "default": "",
+          "title": "Chapter Summary",
+          "type": "string"
+        },
+        "recent_dialogue": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Recent Dialogue",
+          "type": "array"
+        },
+        "important_events": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Important Events",
+          "type": "array"
+        },
+        "relationships": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Relationships",
+          "type": "array"
+        }
+      },
+      "title": "StoryMemory",
       "type": "object"
     },
     "TextOrientation": {
@@ -716,6 +1079,65 @@
           "default": null,
           "title": "Cross Check Text"
         },
+        "panel_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Panel Id"
+        },
+        "bubble_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bubble Id"
+        },
+        "reading_order_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reading Order Index"
+        },
+        "translation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TranslationRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LayoutRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "warnings": {
           "items": {
             "type": "string"
@@ -748,17 +1170,111 @@
       ],
       "title": "TransformKind",
       "type": "string"
+    },
+    "TranslationRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/TranslationStatus",
+          "default": "pending"
+        },
+        "adapter_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Adapter Id"
+        },
+        "adapter_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Adapter Version"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "input_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Hash"
+        },
+        "source_text_snapshot": {
+          "default": "",
+          "title": "Source Text Snapshot",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "title": "TranslationRecord",
+      "type": "object"
+    },
+    "TranslationStatus": {
+      "enum": [
+        "pending",
+        "translated",
+        "validated",
+        "warning",
+        "review_required",
+        "manual_confirmed",
+        "failed"
+      ],
+      "title": "TranslationStatus",
+      "type": "string"
     }
   },
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "default": "2.0",
+      "default": "3.0",
       "title": "Schema Version",
       "type": "string"
     },
     "app_version": {
-      "default": "0.2.0",
+      "default": "0.3.0",
       "title": "App Version",
       "type": "string"
     },
@@ -815,6 +1331,23 @@
     },
     "settings": {
       "$ref": "#/$defs/ProjectSettings"
+    },
+    "glossary": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Glossary",
+      "type": "object"
+    },
+    "characters": {
+      "items": {
+        "$ref": "#/$defs/CharacterMemory"
+      },
+      "title": "Characters",
+      "type": "array"
+    },
+    "story": {
+      "$ref": "#/$defs/StoryMemory"
     }
   },
   "required": [

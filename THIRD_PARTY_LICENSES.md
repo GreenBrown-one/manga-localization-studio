@@ -1,6 +1,6 @@
 # Third-party software and license record
 
-Manga Localization Studio M0-M2 does not copy source code, model weights, fonts, or datasets from
+Manga Localization Studio does not copy source code, model weights, fonts, or datasets from
 the reference projects in the roadmap. It consumes the packages below as dependencies. Users and
 distributors remain responsible for following the exact license text shipped by each installed
 package.
@@ -34,6 +34,26 @@ M2 detector license decision:
 | Evaluated project | License | Decision |
 |---|---|---|
 | `dmMaze/comic-text-detector` | GPL-3.0 | Not copied, imported, linked, bundled, or redistributed. The MIT release uses its own OpenCV Original/Clean difference Adapter. |
+
+Optional local translation service used for the 0.3.0 development candidate. These files live in
+the user workspace outside the repository package and are **not** bundled in the EXE or published
+as this project's weights:
+
+| Project | Pinned local version | Integration / redistribution | License |
+|---|---|---|---|
+| [`ggml-org/llama.cpp`](https://github.com/ggml-org/llama.cpp) | Windows Vulkan release `b11223` | Separate loopback `llama-server`; binary downloaded locally | MIT; bundled LLVM OpenMP notice retained in runtime folder |
+| [`Qwen/Qwen3-4B-GGUF`](https://huggingface.co/Qwen/Qwen3-4B-GGUF) | `Qwen3-4B-Q4_K_M.gguf`, pinned upstream revision `bc640142c66e1fdd12af0bd68f40445458f3869b` | Text-only local inference; official model download, no redistribution | Apache-2.0 per upstream model card |
+
+The local-model installation checks the GGUF's upstream SHA-256 before starting the server. The
+translation Adapter accepts only a literal loopback IP URL and does not send image pixels to this
+service. A future redistributed installer would need a separate binary/model notice review.
+
+Local OCR fallback experiment outside the package: [EasyOCR](https://github.com/JaidedAI/EasyOCR)
+1.7.2 and its `japanese_g2` / CRAFT weights were downloaded from the project's official release
+and checked against the MD5 values in its source configuration. EasyOCR is Apache-2.0. These files
+are not bundled or selected as the default OCR because real-page vertical Japanese results were
+poor. The Manga OCR weights remain unavailable in the current environment; no unverified weights
+were executed.
 
 GitHub Actions used for CI/build are referenced as workflow actions and are not distributed in
 the application binary:

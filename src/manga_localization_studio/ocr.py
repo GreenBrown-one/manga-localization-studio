@@ -12,6 +12,7 @@ from .adapters.contracts import OCRAdapter, OCRRequest
 from .cache import stable_hash
 from .errors import OCRError
 from .imaging import read_image
+from .invalidation import invalidate_translation
 from .models import OCRRunRecord, OCRStatus, ProcessingStatus, TextRegion, utc_now
 from .persistence import ProjectDocument
 
@@ -133,6 +134,8 @@ def recognize_region(
         else:
             status = OCRStatus.OK
 
+        if text != region.source_text:
+            invalidate_translation(region, "OCR text changed")
         region.source_text = text
         region.ocr_status = status
         region.ocr_adapter_id = primary.info.id
@@ -226,7 +229,10 @@ def set_region_text(
     confirmed: bool = True,
 ) -> None:
     region = document.project.page_by_id(page_id).region_by_id(region_id)
-    region.source_text = text.strip()
+    cleaned = text.strip()
+    if cleaned != region.source_text:
+        invalidate_translation(region, "source text edited")
+    region.source_text = cleaned
     region.ocr_status = OCRStatus.MANUAL_CONFIRMED if confirmed else OCRStatus.WARNING
     region.ocr_input_hash = None
     region.updated_at = utc_now()

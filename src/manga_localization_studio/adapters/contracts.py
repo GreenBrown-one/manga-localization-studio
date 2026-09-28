@@ -15,6 +15,7 @@ from ..models import TextOrientation
 class AdapterKind(StrEnum):
     DETECTOR = "detector"
     OCR = "ocr"
+    TRANSLATOR = "translator"
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,3 +76,40 @@ class OCRAdapter(Protocol):
     def info(self) -> AdapterInfo: ...
 
     def recognize(self, request: OCRRequest) -> OCRResult: ...
+
+
+@dataclass(frozen=True, slots=True)
+class TranslationItem:
+    region_id: str
+    source_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class TranslationRequest:
+    """Only text and bounded context cross the translator boundary; never images."""
+
+    model: str
+    base_url: str
+    items: tuple[TranslationItem, ...]
+    context: Mapping[str, Any] = field(default_factory=dict)
+    source_language: str = "ja"
+    target_language: str = "zh-Hans"
+
+
+@dataclass(frozen=True, slots=True)
+class TranslatedItem:
+    region_id: str
+    text: str
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TranslationBatchResult:
+    items: tuple[TranslatedItem, ...]
+
+
+class TranslationAdapter(Protocol):
+    @property
+    def info(self) -> AdapterInfo: ...
+
+    def translate(self, request: TranslationRequest) -> TranslationBatchResult: ...

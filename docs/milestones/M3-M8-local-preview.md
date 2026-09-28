@@ -59,7 +59,7 @@ OCR 软件包 `manga-ocr` 已安装在 `.venv`，但官方 Hugging Face 权重�
 
 ## 自动验证与边界
 
-自动测试覆盖版本迁移、持久化、结构、适配器、规则检查、排版、渲染、GUI 信号和人工确认译文保存。另已补上重复初始化防覆盖、结构变动后旧布局失效、人工排版保留、批处理续跑及整表先校验再导入的回归测试。当前 Windows 本地 `ruff check src tests scripts benchmarks` 通过，`pytest -q` 为 **80 passed**，`pip check` 无依赖冲突。Qt 离屏模式成功载入九页项目并截图检查了 M1 与汉化页；补入 Windows 中文字体后文字可读，汉化页不再有水平滚动条。0.3.0 wheel 已在工作区本地构建并核对包含批处理、复核导入及汉化 GUI 模块。合成测试、离屏界面与模型短句联调只证明相应流程可运行；它们不证明真实九页已经可直接发布，也不等于可见桌面界面验收。
+自动测试覆盖版本迁移、持久化、结构、适配器、规则检查、排版、渲染、GUI 信号和人工确认译文保存。另已补上重复初始化防覆盖、结构变动后旧布局失效、人工排版保留、批处理续跑及整表先校验再导入的回归测试。当前 Windows 本地 `ruff check src tests scripts benchmarks` 通过，`pytest -q` 为 **81 passed**，`pip check` 无依赖冲突。Qt 离屏模式成功载入九页项目并截图检查了 M1 与汉化页；补入 Windows 中文字体后文字可读，汉化页不再有水平滚动条。0.3.0 wheel 已在工作区本地构建并核对包含批处理、复核导入及汉化 GUI 模块。合成测试、离屏界面与模型短句联调只证明相应流程可运行；它们不证明真实九页已经可直接发布，也不等于可见桌面界面验收。
 
 本地 wheel 路径为 `build-artifacts/final-0.3.0-20260928-batch/manga_localization_studio-0.3.0-py3-none-any.whl`，SHA-256 `85de9f355dea8032f652142fb66bd07270c06f380f46b7d156974118557e858e`。可选 PaddleOCR 草稿脚本保留在源码仓库的 `scripts/`，不在该 wheel 内。
 

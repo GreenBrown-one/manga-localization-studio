@@ -4,6 +4,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.request import HTTPRedirectHandler
 
 import pytest
 
@@ -175,11 +176,6 @@ def test_loopback_adapter_rejects_remote_and_parses_strict_json(monkeypatch) -> 
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            if self.path.startswith("/redirect/"):
-                self.send_response(302)
-                self.send_header("Location", "https://example.com/collect")
-                self.end_headers()
-                return
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             received.append((self.path, body))
             requested_ids = [
@@ -267,15 +263,37 @@ def test_loopback_adapter_rejects_remote_and_parses_strict_json(monkeypatch) -> 
                     items=(TranslationItem("r1", "こんにちは"),),
                 )
             )
-        with pytest.raises(LocalTranslatorError, match="redirect"):
-            LocalOpenAITranslator(timeout_seconds=2).translate(
-                TranslationRequest(
-                    model="test-model",
-                    base_url=f"http://127.0.0.1:{server.server_port}/redirect",
-                    items=(TranslationItem("r1", "こんにちは"),),
-                )
-            )
     finally:
         server.shutdown()
         thread.join(timeout=2)
         server.server_close()
+
+
+def test_loopback_adapter_rejects_redirect_without_network(monkeypatch) -> None:
+    def fake_build_opener(*handlers):
+        redirect_handlers = [
+            handler for handler in handlers if isinstance(handler, HTTPRedirectHandler)
+        ]
+        assert len(redirect_handlers) == 1
+
+        class RedirectingOpener:
+            def open(self, request, timeout):
+                assert request.full_url == "http://127.0.0.1:1/v1/chat/completions"
+                return redirect_handlers[0].redirect_request(
+                    request, None, 302, "Found", {}, "https://example.com/collect"
+                )
+
+        return RedirectingOpener()
+
+    monkeypatch.setattr(
+        "manga_localization_studio.adapters.translators.local_openai.build_opener",
+        fake_build_opener,
+    )
+    with pytest.raises(LocalTranslatorError, match="redirect"):
+        LocalOpenAITranslator(timeout_seconds=2).translate(
+            TranslationRequest(
+                model="test-model",
+                base_url="http://127.0.0.1:1/v1",
+                items=(TranslationItem("r1", "こんにちは"),),
+            )
+        )

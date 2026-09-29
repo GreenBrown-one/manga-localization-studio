@@ -120,6 +120,19 @@ $draftCsv = 'my-book/reports/待人工校对.csv'
 它首次使用会从 Paddle 官方主机下载识别模型，并核对本地固定的模型 SHA-256。在真实竖排样张上出现过高置信度误识，
 所以其输出始终是草稿；只有经人工修改并批准的 `confirmed_text` 才能导入。
 
+需要快速预览未经确认的 OCR 草稿时，可以让**仅监听本机回环地址**的文本模型生成另一份中文草稿 CSV：
+
+```powershell
+$translatedCsv = 'my-book/reports/中文草稿.csv'
+.\.venv\Scripts\python.exe .\scripts\translate_review_csv.py `
+  $draftCsv $translatedCsv --model qwen3-4b-local --limit 30 --batch-size 5
+```
+
+脚本每次最多处理 30 行，只读取包含日文字符的非空 OCR 草稿；下一轮以本轮输出作为输入即可续跑。
+它核对 Original 的 SHA-256，不改项目或 `approved` 字段。OCR 错字会直接传给翻译模型，
+因此 `translation_draft` 仅用于预览，不是已核准译文；正式流程应先核对日文，再用
+`mls batch --translate` 翻译已人工确认的原文。该可选脚本保留在源码仓库，不包含在 wheel 中。
+
 ## 合成样例
 
 `examples/sample-project` 只含程序生成图像，无第三方漫画内容。其 3 页已经配对、配准并

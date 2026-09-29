@@ -80,6 +80,33 @@ def _ordered_fragments(detections: list, orientation: str) -> list[dict]:
     return fragments
 
 
+def _pending_rows(rows: list[dict[str, str]], limit: int) -> list[dict[str, str]]:
+    """A completed OCR attempt stays completed even when it found no text."""
+
+    return [
+        row for row in rows
+        if row.get("ocr_status") != "manual_confirmed"
+        and not (row.get("ocr_draft") or "").strip()
+        and not (row.get("ocr_model") or "").strip()
+    ][:limit]
+
+
+def _mark_review_priority(rows: list[dict[str, str]]) -> None:
+    """Rank OCR review without dropping OCR-empty regions or changing page order."""
+
+    for row in rows:
+        if row.get("ocr_status") == "manual_confirmed":
+            priority, state = "4", "已人工确认日文"
+        elif (row.get("ocr_draft") or "").strip():
+            priority, state = "1", "核对 OCR 草稿"
+        elif (row.get("ocr_model") or "").strip():
+            priority, state = "2", "OCR 空白，人工查看图片"
+        else:
+            priority, state = "3", "尚未执行 OCR"
+        row["ocr_review_priority"] = priority
+        row["ocr_review_state"] = state
+
+
 def main() -> int:
     args = _parser().parse_args()
     if args.limit < 0:
@@ -102,11 +129,13 @@ def main() -> int:
             raise ValueError(f"review CSV lacks columns: {sorted(required)}")
         headers = list(reader.fieldnames)
         rows = list(reader)
-    for field in ("ocr_fragments_json", "ocr_confidence_min", "ocr_confidence_mean", "ocr_model"):
+    for field in (
+        "ocr_fragments_json", "ocr_confidence_min", "ocr_confidence_mean", "ocr_model",
+        "ocr_review_priority", "ocr_review_state",
+    ):
         if field not in headers:
             headers.append(field)
-    candidates = [row for row in rows if row.get("ocr_status") != "manual_confirmed"
-                  and not (row.get("ocr_draft") or "").strip()][:args.limit]
+    candidates = _pending_rows(rows, args.limit)
     hashes: dict[Path, str] = {}
     for row in candidates:
         image_path = Path(row["source_path"]).expanduser().resolve()
@@ -115,14 +144,16 @@ def main() -> int:
         if hashes[image_path] != (row.get("source_sha256") or "").casefold():
             raise ValueError(f"Original image changed since report: {image_path}")
 
-    import cv2  # noqa: PLC0415
-    import numpy as np  # noqa: PLC0415
-    from paddleocr import PaddleOCR  # noqa: PLC0415
+    if candidates:
+        import cv2  # noqa: PLC0415
+        import numpy as np  # noqa: PLC0415
+        from paddleocr import PaddleOCR  # noqa: PLC0415
 
-    model = PaddleOCR(lang="japan", use_gpu=False, use_angle_cls=False,
-                      show_log=False, ocr_version="PP-OCRv4") if candidates else None
-    if model is not None:
+        model = PaddleOCR(lang="japan", use_gpu=False, use_angle_cls=False,
+                          show_log=False, ocr_version="PP-OCRv4")
         _verify_model_files(runtime_home, allow_missing=False)
+    else:
+        model = None
     images: dict[Path, object] = {}
     processed = nonempty = 0
     for row in candidates:
@@ -157,6 +188,7 @@ def main() -> int:
         processed += 1
         nonempty += bool(fragments)
 
+    _mark_review_priority(rows)
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x", encoding="utf-8-sig", newline="") as output_file:
         writer = csv.DictWriter(output_file, fieldnames=headers)

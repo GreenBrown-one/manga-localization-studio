@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import Callable
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 
 from PIL import ImageColor, ImageFont
 from PySide6.QtCore import Qt
@@ -34,7 +36,7 @@ from PySide6.QtWidgets import (
 
 from ..adapters import default_registry
 from ..adapters.translators.local_openai import completion_url
-from ..errors import MangaLocalizationError, RegistrationError
+from ..errors import MangaLocalizationError
 from ..imaging import list_images
 from ..invalidation import invalidate_translation
 from ..models import APP_VERSION, BoundingBox, LayoutRecord, ProcessingStatus, TranslationStatus
@@ -45,6 +47,7 @@ from .commands import EditRegionTextCommand, ManualPairCommand
 from .image_view import ImageView
 from .localization_panel import LocalizationPanel
 from .m2_panel import M2Panel
+from .tasks import ProgressCallback, TaskRunner, TaskWork
 
 LOGGER = logging.getLogger("manga_localization_studio.gui")
 
@@ -83,6 +86,9 @@ class MainWindow(QMainWindow):
         self.document: ProjectDocument | None = None
         self.workflow: ProjectWorkflow | None = None
         self.undo_stack = QUndoStack(self)
+        self.tasks = TaskRunner(self)
+        self._progress_dialog: QProgressDialog | None = None
+        self.tasks.busy_changed.connect(self._on_busy_changed)
         self.setWindowTitle("Manga Localization Studio")
         self.resize(1440, 880)
         self.setMinimumSize(1000, 680)
@@ -330,6 +336,73 @@ class MainWindow(QMainWindow):
         LOGGER.exception("%s", title, exc_info=error)
         QMessageBox.critical(self, title, str(error))
 
+    def _on_busy_changed(self, busy: bool) -> None:
+        self._set_busy(busy)
+        if not busy:
+            self._close_progress_dialog()
+
+    def _set_busy(self, busy: bool) -> None:
+        # A worker mutates the document; no widget may read or save it meanwhile.
+        self._set_project_actions_enabled(self.document is not None and not busy)
+        self.page_list.setEnabled(not busy)
+        if busy:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        else:
+            QApplication.restoreOverrideCursor()
+
+    def _run_task(
+        self,
+        work: TaskWork,
+        *,
+        on_success: Callable[[Any], None],
+        on_failed: Callable[[Exception], None] | None = None,
+        error_title: str | None = None,
+        progress_title: str | None = None,
+        start_message: str | None = None,
+    ) -> None:
+        """Run ``work`` on a background thread and return immediately.
+
+        ``work`` receives the workflow progress callback and must not touch
+        widgets. Results, errors and progress arrive on the GUI thread through
+        the task runner; the window stays disabled until the task settles.
+        """
+        if progress_title is not None:
+            self._open_progress_dialog(progress_title)
+        started = self.tasks.run(
+            work,
+            on_success=on_success,
+            on_failed=on_failed
+            or (lambda error: self._show_error(error_title or "操作失败", error)),
+            on_progress=self._handle_task_progress if progress_title is not None else None,
+        )
+        if not started:
+            self._close_progress_dialog()
+            self.statusBar().showMessage("已有后台任务正在运行，请等待其结束或取消。", 5000)
+            return
+        if start_message:
+            self.statusBar().showMessage(start_message)
+
+    def _open_progress_dialog(self, title: str) -> None:
+        dialog = QProgressDialog(title, "取消", 0, 0, self)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(0)
+        dialog.canceled.connect(self.tasks.cancel)
+        dialog.show()
+        self._progress_dialog = dialog
+
+    def _close_progress_dialog(self) -> None:
+        if self._progress_dialog is not None:
+            self._progress_dialog.reset()
+            self._progress_dialog = None
+
+    def _handle_task_progress(self, index: int, count: int, label: str) -> None:
+        dialog = self._progress_dialog
+        if dialog is None:
+            return
+        dialog.setMaximum(count)
+        dialog.setValue(index - 1)
+        dialog.setLabelText(label)
+
     def new_project(self) -> None:
         name, accepted = QInputDialog.getText(self, "新建项目", "项目名称：")
         if not accepted or not name.strip():
@@ -421,23 +494,29 @@ class MainWindow(QMainWindow):
         required = self._require_document()
         if required is None:
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            summary = required[1].pair()
-            self.undo_stack.clear()
-            self.refresh_all()
-            QMessageBox.information(
-                self,
-                "自动配对完成",
-                f"共 {summary.total} 页，已配对 {summary.paired} 页；"
-                f"需人工确认 {summary.needs_review} 页，未配对 {summary.unpaired} 页。\n\n"
-                f"文件名 {summary.by_filename} / pHash {summary.by_phash} / "
-                f"视觉特征 {summary.by_feature}",
-            )
-        except MangaLocalizationError as exc:
-            self._show_error("自动配对失败", exc)
-        finally:
-            QApplication.restoreOverrideCursor()
+        workflow = required[1]
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.pair()
+
+        self._run_task(
+            work,
+            start_message="正在自动配对页面…",
+            on_success=self._show_pair_summary,
+            error_title="自动配对失败",
+        )
+
+    def _show_pair_summary(self, summary) -> None:
+        self.undo_stack.clear()
+        self.refresh_all()
+        QMessageBox.information(
+            self,
+            "自动配对完成",
+            f"共 {summary.total} 页，已配对 {summary.paired} 页；"
+            f"需人工确认 {summary.needs_review} 页，未配对 {summary.unpaired} 页。\n\n"
+            f"文件名 {summary.by_filename} / pHash {summary.by_phash} / "
+            f"视觉特征 {summary.by_feature}",
+        )
 
     def _current_page_id(self) -> str | None:
         item = self.page_list.currentItem()
@@ -448,16 +527,24 @@ class MainWindow(QMainWindow):
         page_id = self._current_page_id()
         if required is None or page_id is None:
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            status = required[1].register_page(page_id)
+        workflow = required[1]
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.register_page(page_id)
+
+        def on_failed(error: Exception) -> None:
             self.refresh_all(select_page_id=page_id)
-            self.statusBar().showMessage(f"配准完成：{status.value}", 5000)
-        except RegistrationError as exc:
-            self.refresh_all(select_page_id=page_id)
-            self._show_error("配准失败；其余页面未受影响", exc)
-        finally:
-            QApplication.restoreOverrideCursor()
+            self._show_error("配准失败；其余页面未受影响", error)
+
+        self._run_task(
+            work,
+            on_success=lambda status: self._after_register_page(page_id, status),
+            on_failed=on_failed,
+        )
+
+    def _after_register_page(self, page_id: str, status) -> None:
+        self.refresh_all(select_page_id=page_id)
+        self.statusBar().showMessage(f"配准完成：{status.value}", 5000)
 
     def register_all_pages(self) -> None:
         required = self._require_document()
@@ -467,19 +554,19 @@ class MainWindow(QMainWindow):
         if total == 0:
             QMessageBox.information(self, "没有可配准页面", "请先完成页面配对。")
             return
-        dialog = QProgressDialog("正在配准页面…", "取消", 0, total, self)
-        dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        dialog.setMinimumDuration(0)
+        workflow = required[1]
 
-        def progress(index: int, count: int, page_id: str) -> bool:
-            dialog.setMaximum(count)
-            dialog.setValue(index - 1)
-            dialog.setLabelText(f"正在配准 {index}/{count}：{page_id}")
-            QApplication.processEvents()
-            return not dialog.wasCanceled()
+        def work(progress: ProgressCallback) -> object:
+            return workflow.register_all(progress)
 
-        summary = required[1].register_all(progress)
-        dialog.setValue(summary.attempted)
+        self._run_task(
+            work,
+            progress_title="正在配准页面…",
+            on_success=self._show_register_all_summary,
+            error_title="批量配准失败",
+        )
+
+    def _show_register_all_summary(self, summary) -> None:
         self.refresh_all()
         QMessageBox.information(
             self,
@@ -494,23 +581,29 @@ class MainWindow(QMainWindow):
         page_id = self._current_page_id()
         if required is None or page_id is None:
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            result = required[1].detect_page(
-                page_id,
-                adapter_id=self.m2_panel.detector_id,
-            )
+        workflow = required[1]
+        detector_id = self.m2_panel.detector_id
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.detect_page(page_id, adapter_id=detector_id)
+
+        def on_failed(error: Exception) -> None:
             self.refresh_all(select_page_id=page_id)
-            self.details_tabs.setCurrentWidget(self.m2_panel)
-            self.statusBar().showMessage(
-                f"文字检测完成：{result.active_regions} 个区域 / {result.status.value}",
-                6000,
-            )
-        except (MangaLocalizationError, ValueError) as exc:
-            self.refresh_all(select_page_id=page_id)
-            self._show_error("文字检测失败；请先确认页面已配准", exc)
-        finally:
-            QApplication.restoreOverrideCursor()
+            self._show_error("文字检测失败；请先确认页面已配准", error)
+
+        self._run_task(
+            work,
+            on_success=lambda result: self._after_detect_page(page_id, result),
+            on_failed=on_failed,
+        )
+
+    def _after_detect_page(self, page_id: str, result) -> None:
+        self.refresh_all(select_page_id=page_id)
+        self.details_tabs.setCurrentWidget(self.m2_panel)
+        self.statusBar().showMessage(
+            f"文字检测完成：{result.active_regions} 个区域 / {result.status.value}",
+            6000,
+        )
 
     def detect_all_pages(self) -> None:
         required = self._require_document()
@@ -520,34 +613,29 @@ class MainWindow(QMainWindow):
         if total == 0:
             QMessageBox.information(self, "没有页面", "请先载入 Original 并完成配准。")
             return
-        dialog = QProgressDialog("正在检测文字区域…", "取消", 0, total, self)
-        dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        dialog.setMinimumDuration(0)
+        workflow = required[1]
+        detector_id = self.m2_panel.detector_id
 
-        def progress(index: int, count: int, page_id: str) -> bool:
-            dialog.setMaximum(count)
-            dialog.setValue(index - 1)
-            dialog.setLabelText(f"正在检测 {index}/{count}：{page_id}")
-            QApplication.processEvents()
-            return not dialog.wasCanceled()
+        def work(progress: ProgressCallback) -> object:
+            return workflow.detect_all(adapter_id=detector_id, progress=progress)
 
-        try:
-            summary = required[1].detect_all(
-                adapter_id=self.m2_panel.detector_id,
-                progress=progress,
-            )
-            dialog.setValue(summary.attempted)
-            self.refresh_all()
-            self.details_tabs.setCurrentWidget(self.m2_panel)
-            QMessageBox.information(
-                self,
-                "批量文字检测结束",
-                f"尝试 {summary.attempted} 页：新处理 {summary.processed}，"
-                f"缓存 {summary.cached}，需复核 {summary.needs_review}，失败 {summary.failed}。\n"
-                f"当前有效文字区域 {summary.active_regions} 个。单页失败不会中止整卷。",
-            )
-        except (MangaLocalizationError, ValueError) as exc:
-            self._show_error("无法开始批量文字检测", exc)
+        self._run_task(
+            work,
+            progress_title="正在检测文字区域…",
+            on_success=self._show_detect_all_summary,
+            error_title="无法开始批量文字检测",
+        )
+
+    def _show_detect_all_summary(self, summary) -> None:
+        self.refresh_all()
+        self.details_tabs.setCurrentWidget(self.m2_panel)
+        QMessageBox.information(
+            self,
+            "批量文字检测结束",
+            f"尝试 {summary.attempted} 页：新处理 {summary.processed}，"
+            f"缓存 {summary.cached}，需复核 {summary.needs_review}，失败 {summary.failed}。\n"
+            f"当前有效文字区域 {summary.active_regions} 个。单页失败不会中止整卷。",
+        )
 
     def recognize_current_region(self) -> None:
         required = self._require_document()
@@ -555,24 +643,33 @@ class MainWindow(QMainWindow):
         region_id = self.m2_panel.current_region_id
         if required is None or page_id is None or region_id is None:
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        self.statusBar().showMessage("正在运行 OCR；首次使用 Manga OCR 会下载约 400 MB 模型…")
-        QApplication.processEvents()
-        try:
-            status = required[1].recognize_region(
+        workflow = required[1]
+        adapter_id = self.m2_panel.ocr_id
+        cross_check_adapter_id = self.m2_panel.cross_check_id
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.recognize_region(
                 page_id,
                 region_id,
-                adapter_id=self.m2_panel.ocr_id,
-                cross_check_adapter_id=self.m2_panel.cross_check_id,
+                adapter_id=adapter_id,
+                cross_check_adapter_id=cross_check_adapter_id,
             )
+
+        def on_failed(error: Exception) -> None:
             self.refresh_all(select_page_id=page_id)
-            self.m2_panel.select_region(region_id)
-            self.statusBar().showMessage(f"OCR 完成：{status.value}", 6000)
-        except (MangaLocalizationError, ValueError) as exc:
-            self.refresh_all(select_page_id=page_id)
-            self._show_error("OCR 无法运行", exc)
-        finally:
-            QApplication.restoreOverrideCursor()
+            self._show_error("OCR 无法运行", error)
+
+        self._run_task(
+            work,
+            start_message="正在运行 OCR；首次使用 Manga OCR 会下载约 400 MB 模型…",
+            on_success=lambda status: self._after_recognize_region(page_id, region_id, status),
+            on_failed=on_failed,
+        )
+
+    def _after_recognize_region(self, page_id: str, region_id: str, status) -> None:
+        self.refresh_all(select_page_id=page_id)
+        self.m2_panel.select_region(region_id)
+        self.statusBar().showMessage(f"OCR 完成：{status.value}", 6000)
 
     def recognize_current_page(self) -> None:
         required = self._require_document()
@@ -583,27 +680,36 @@ class MainWindow(QMainWindow):
         if not page.active_regions():
             QMessageBox.information(self, "没有文字区域", "请先对当前页运行文字检测。")
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        self.statusBar().showMessage("正在识别当前页；首次使用可能需要下载 OCR 模型…")
-        QApplication.processEvents()
-        try:
-            summary = required[1].recognize_page(
+        workflow = required[1]
+        adapter_id = self.m2_panel.ocr_id
+        cross_check_adapter_id = self.m2_panel.cross_check_id
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.recognize_page(
                 page_id,
-                adapter_id=self.m2_panel.ocr_id,
-                cross_check_adapter_id=self.m2_panel.cross_check_id,
+                adapter_id=adapter_id,
+                cross_check_adapter_id=cross_check_adapter_id,
             )
+
+        def on_failed(error: Exception) -> None:
             self.refresh_all(select_page_id=page_id)
-            QMessageBox.information(
-                self,
-                "当前页 OCR 结束",
-                f"区域 {summary.attempted}：OK {summary.ok}，警告 {summary.warnings}，"
-                f"需复核 {summary.review_required}，失败 {summary.failed}，缓存 {summary.cached}。",
-            )
-        except (MangaLocalizationError, ValueError) as exc:
-            self.refresh_all(select_page_id=page_id)
-            self._show_error("OCR 无法运行", exc)
-        finally:
-            QApplication.restoreOverrideCursor()
+            self._show_error("OCR 无法运行", error)
+
+        self._run_task(
+            work,
+            start_message="正在识别当前页；首次使用可能需要下载 OCR 模型…",
+            on_success=lambda summary: self._show_page_ocr_summary(page_id, summary),
+            on_failed=on_failed,
+        )
+
+    def _show_page_ocr_summary(self, page_id: str, summary) -> None:
+        self.refresh_all(select_page_id=page_id)
+        QMessageBox.information(
+            self,
+            "当前页 OCR 结束",
+            f"区域 {summary.attempted}：OK {summary.ok}，警告 {summary.warnings}，"
+            f"需复核 {summary.review_required}，失败 {summary.failed}，缓存 {summary.cached}。",
+        )
 
     def recognize_all_pages(self) -> None:
         required = self._require_document()
@@ -613,35 +719,34 @@ class MainWindow(QMainWindow):
         if not pages:
             QMessageBox.information(self, "没有文字区域", "请先运行文字检测。")
             return
-        dialog = QProgressDialog("正在运行日文 OCR…", "取消", 0, len(pages), self)
-        dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        dialog.setMinimumDuration(0)
+        workflow = required[1]
+        adapter_id = self.m2_panel.ocr_id
+        cross_check_adapter_id = self.m2_panel.cross_check_id
 
-        def progress(index: int, count: int, page_id: str) -> bool:
-            dialog.setMaximum(count)
-            dialog.setValue(index - 1)
-            dialog.setLabelText(f"正在 OCR {index}/{count}：{page_id}")
-            QApplication.processEvents()
-            return not dialog.wasCanceled()
-
-        try:
-            summary = required[1].recognize_all(
-                adapter_id=self.m2_panel.ocr_id,
-                cross_check_adapter_id=self.m2_panel.cross_check_id,
+        def work(progress: ProgressCallback) -> object:
+            return workflow.recognize_all(
+                adapter_id=adapter_id,
+                cross_check_adapter_id=cross_check_adapter_id,
                 progress=progress,
             )
-            dialog.setValue(summary.pages_attempted)
-            self.refresh_all()
-            QMessageBox.information(
-                self,
-                "批量 OCR 结束",
-                f"页面 {summary.pages_attempted}，区域 {summary.regions_attempted}："
-                f"OK {summary.ok}，警告 {summary.warnings}，需复核 {summary.review_required}，"
-                f"失败 {summary.failed}，缓存 {summary.cached}。\n"
-                "单区域失败不会中止整卷；OCR 文本仍应人工检查。",
-            )
-        except (MangaLocalizationError, ValueError) as exc:
-            self._show_error("无法开始批量 OCR", exc)
+
+        self._run_task(
+            work,
+            progress_title="正在运行日文 OCR…",
+            on_success=self._show_all_ocr_summary,
+            error_title="无法开始批量 OCR",
+        )
+
+    def _show_all_ocr_summary(self, summary) -> None:
+        self.refresh_all()
+        QMessageBox.information(
+            self,
+            "批量 OCR 结束",
+            f"页面 {summary.pages_attempted}，区域 {summary.regions_attempted}："
+            f"OK {summary.ok}，警告 {summary.warnings}，需复核 {summary.review_required}，"
+            f"失败 {summary.failed}，缓存 {summary.cached}。\n"
+            "单区域失败不会中止整卷；OCR 文本仍应人工检查。",
+        )
 
     def confirm_region_text(self, region_id: str, text: str) -> None:
         required = self._require_document()
@@ -764,43 +869,50 @@ class MainWindow(QMainWindow):
         if current is None:
             return
         _, workflow, page_id = current
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            result = workflow.analyze_structure(page_id)
-            self._refresh_localization(page_id)
-            self.statusBar().showMessage(
-                f"结构分析：{result.panels} 分格、{result.bubbles} 气泡；{result.status.value}",
-                6000,
-            )
-        except Exception as exc:
-            self._show_error("结构分析失败", exc)
-        finally:
-            QApplication.restoreOverrideCursor()
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.analyze_structure(page_id)
+
+        self._run_task(
+            work,
+            on_success=lambda result: self._after_analyze(page_id, result),
+            error_title="结构分析失败",
+        )
+
+    def _after_analyze(self, page_id: str, result) -> None:
+        self._refresh_localization(page_id)
+        self.statusBar().showMessage(
+            f"结构分析：{result.panels} 分格、{result.bubbles} 气泡；{result.status.value}",
+            6000,
+        )
 
     def _translate_selection(self, region_ids: tuple[str, ...] | None) -> None:
         current = self._current_localization_page()
         if current is None or not self._ensure_local_model():
             return
         _, workflow, page_id = current
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        self.statusBar().showMessage("正在使用所选本机模型翻译…")
-        QApplication.processEvents()
-        try:
-            result = workflow.translate_page(
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.translate_page(
                 page_id,
                 adapter_id="local_openai",
                 region_ids=region_ids,
             )
-            self._refresh_localization(page_id, region_ids[0] if region_ids else None)
-            self.statusBar().showMessage(
-                f"翻译：{result.translated} 完成，{result.warnings + result.review_required} 待复核，"
-                f"{result.failed} 失败，{result.cached} 缓存。",
-                7000,
-            )
-        except Exception as exc:
-            self._show_error("本地翻译失败", exc)
-        finally:
-            QApplication.restoreOverrideCursor()
+
+        self._run_task(
+            work,
+            start_message="正在使用所选本机模型翻译…",
+            on_success=lambda result: self._after_translate(page_id, region_ids, result),
+            error_title="本地翻译失败",
+        )
+
+    def _after_translate(self, page_id: str, region_ids: tuple[str, ...] | None, result) -> None:
+        self._refresh_localization(page_id, region_ids[0] if region_ids else None)
+        self.statusBar().showMessage(
+            f"翻译：{result.translated} 完成，{result.warnings + result.review_required} 待复核，"
+            f"{result.failed} 失败，{result.cached} 缓存。",
+            7000,
+        )
 
     def translate_current_page(self) -> None:
         self._translate_selection(None)
@@ -829,101 +941,115 @@ class MainWindow(QMainWindow):
             return
         _, workflow, page_id = current
         font_path = self.localization_panel.font_path_edit.text().strip() or None
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            result = workflow.plan_layout_page(page_id, font_path=font_path)
-            self._refresh_localization(page_id)
-            self.statusBar().showMessage(
-                f"自动排版：就绪 {result.ready}，待复核 {result.needs_review}。", 6000
-            )
-        except Exception as exc:
-            self._show_error("自动排版失败", exc)
-        finally:
-            QApplication.restoreOverrideCursor()
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.plan_layout_page(page_id, font_path=font_path)
+
+        self._run_task(
+            work,
+            on_success=lambda result: self._after_layout(page_id, result),
+            error_title="自动排版失败",
+        )
+
+    def _after_layout(self, page_id: str, result) -> None:
+        self._refresh_localization(page_id)
+        self.statusBar().showMessage(
+            f"自动排版：就绪 {result.ready}，待复核 {result.needs_review}。", 6000
+        )
 
     def preview_current_page(self) -> None:
         current = self._current_localization_page()
         if current is None:
             return
         document, workflow, page_id = current
-        page = document.project.page_by_id(page_id)
-        try:
-            result = workflow.render_page(
-                page_id, self._preview_path(page_id), allow_unreviewed=True
-            )
-            self._preview_page_id = page_id
-            self.localization_panel.set_preview_paths(
-                document.resolve_path(page.source_path),
-                document.resolve_path(page.clean_path),
-                result.path,
-            )
-            self.localization_panel.preview_combo.setCurrentIndex(
-                self.localization_panel.preview_combo.findData("Translated")
-            )
-            self.statusBar().showMessage("已生成工作预览；未复核内容只供检查。", 6000)
-        except Exception as exc:
+        preview_path = self._preview_path(page_id)
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.render_page(page_id, preview_path, allow_unreviewed=True)
+
+        def on_failed(error: Exception) -> None:
             self._preview_page_id = None
-            self._show_error("预览失败；请先保存译文并排版", exc)
+            self._show_error("预览失败；请先保存译文并排版", error)
+
+        self._run_task(
+            work,
+            on_success=lambda result: self._after_preview(document, page_id, result),
+            on_failed=on_failed,
+        )
+
+    def _after_preview(self, document: ProjectDocument, page_id: str, result) -> None:
+        self._preview_page_id = page_id
+        page = document.project.page_by_id(page_id)
+        self.localization_panel.set_preview_paths(
+            document.resolve_path(page.source_path),
+            document.resolve_path(page.clean_path),
+            result.path,
+        )
+        self.localization_panel.preview_combo.setCurrentIndex(
+            self.localization_panel.preview_combo.findData("Translated")
+        )
+        self.statusBar().showMessage("已生成工作预览；未复核内容只供检查。", 6000)
 
     def export_current_page(self) -> None:
         current = self._current_localization_page()
         if current is None:
             return
-        document, workflow, page_id = current
+        _, workflow, page_id = current
         index = next(
-            i for i, page in enumerate(document.project.pages, start=1) if page.id == page_id
+            i for i, page in enumerate(current[0].project.pages, start=1) if page.id == page_id
         )
-        proposed = document.root / "exports" / f"{index:04d}-{page_id}.png"
+        proposed = current[0].root / "exports" / f"{index:04d}-{page_id}.png"
         selected, _ = QFileDialog.getSaveFileName(
             self, "导出已复核页面", str(proposed), "PNG 图片 (*.png)"
         )
         if not selected:
             return
-        try:
-            result = workflow.render_page(page_id, selected, allow_unreviewed=False)
-            self.statusBar().showMessage(f"已导出 {result.path}", 7000)
-        except Exception as exc:
-            self._show_error("导出失败；检查译文与排版复核状态", exc)
+        output = Path(selected)
+
+        def work(progress: ProgressCallback) -> object:
+            return workflow.render_page(page_id, output, allow_unreviewed=False)
+
+        self._run_task(
+            work,
+            on_success=lambda result: self.statusBar().showMessage(
+                f"已导出 {result.path}", 7000
+            ),
+            error_title="导出失败；检查译文与排版复核状态",
+        )
 
     def export_all_pages(self) -> None:
         required = self._require_document()
         if required is None:
             return
-        document, workflow = required
+        _, workflow = required
         folder = QFileDialog.getExistingDirectory(self, "选择整卷导出文件夹")
         if not folder:
             return
-        total = sum(page.clean_path is not None for page in document.project.pages)
+        total = sum(page.clean_path is not None for page in required[0].project.pages)
         if not total:
             QMessageBox.information(self, "没有可导出页面", "请先配对 Clean 页面。")
             return
-        dialog = QProgressDialog("正在导出已复核页面…", "取消", 0, total, self)
-        dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        dialog.setMinimumDuration(0)
 
-        def progress(index: int, count: int, page_id: str) -> bool:
-            dialog.setMaximum(count)
-            dialog.setValue(index - 1)
-            dialog.setLabelText(f"正在导出 {index}/{count}：{page_id}")
-            QApplication.processEvents()
-            return not dialog.wasCanceled()
+        def work(progress: ProgressCallback) -> object:
+            return workflow.export_all(folder, allow_unreviewed=False, progress=progress)
 
-        try:
-            summary = workflow.export_all(folder, allow_unreviewed=False, progress=progress)
-            dialog.setValue(summary.attempted)
-            self.refresh_all()
-            details = "\n".join(summary.details[:5])
-            QMessageBox.information(
-                self,
-                "整卷导出结束",
-                f"尝试 {summary.attempted} 页：成功 {summary.succeeded}，"
-                f"待复核 {summary.needs_review}，失败 {summary.failed}。"
-                + (f"\n{details}" if details else ""),
-            )
-        except Exception as exc:
-            self._show_error("整卷导出失败", exc)
-        finally:
-            dialog.close()
+        self._run_task(
+            work,
+            progress_title="正在导出已复核页面…",
+            on_success=self._show_export_all_summary,
+            error_title="整卷导出失败",
+        )
+
+    def _show_export_all_summary(self, summary) -> None:
+        self.refresh_all()
+        details = "\n".join(summary.details[:5])
+        QMessageBox.information(
+            self,
+            "整卷导出结束",
+            f"尝试 {summary.attempted} 页：成功 {summary.succeeded}，"
+            f"待复核 {summary.needs_review}，失败 {summary.failed}。"
+            + (f"\n{details}" if details else ""),
+        )
 
     def save_localization_source(self, region_id: str, text: str) -> None:
         self.confirm_region_text(region_id, text)
@@ -1236,6 +1362,14 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self.tasks.busy:
+            QMessageBox.information(
+                self,
+                "后台任务正在运行",
+                "后台任务正在修改项目；请等待其结束，或用进度对话框取消后再关闭窗口。",
+            )
+            event.ignore()
+            return
         if self.document is not None:
             try:
                 self.document.save()

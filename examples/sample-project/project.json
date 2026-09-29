@@ -1,10 +1,10 @@
 {
-  "schema_version": "2.0",
-  "app_version": "0.2.0",
+  "schema_version": "3.0",
+  "app_version": "0.3.0",
   "id": "16c55102-3357-5183-a477-4af77e109c10",
   "name": "Synthetic M0-M2 Sample",
-  "created_at": "2026-08-13T05:55:39.179331Z",
-  "updated_at": "2026-08-13T05:55:40.439580Z",
+  "created_at": "2026-09-29T15:25:28.066336Z",
+  "updated_at": "2026-09-29T15:25:28.716917Z",
   "original_dir": "original",
   "clean_dir": "clean",
   "pages": [
@@ -28,14 +28,14 @@
         "transform_kind": "affine",
         "matrix": [
           [
-            1.0000112207508682,
-            0.000010651306332095988,
-            -0.013806250778274826
+            1.0000112205336715,
+            0.000010651324034244065,
+            -0.013806264582435881
           ],
           [
-            -0.000010651306332095988,
-            1.0000112207508682,
-            -0.0035081175588141463
+            -0.000010651324034244065,
+            1.0000112205336715,
+            -0.003507765188596067
           ],
           [
             0.0,
@@ -53,10 +53,10 @@
         },
         "match_count": 580,
         "inlier_count": 580,
-        "median_reprojection_error": 0.005156827663714116,
+        "median_reprojection_error": 0.005156982967949699,
         "status": "success",
         "warning": null,
-        "created_at": "2026-08-13T05:55:39.604442Z"
+        "created_at": "2026-09-29T15:25:28.291838Z"
       },
       "regions": [
         {
@@ -73,14 +73,14 @@
             "x2": 583,
             "y2": 217
           },
-          "mask_path": "cache/detection/page_52d1163e3d4c/page_52d1163e3d4c_region_0001-da6d3f2c2a99-3a50f706fb99.png",
+          "mask_path": "cache/detection/page_52d1163e3d4c/page_52d1163e3d4c_region_0001-76676e4ff956-3a50f706fb99.png",
           "orientation": "vertical",
           "orientation_confidence": 0.4518367346938776,
           "detection_confidence": 0.834866153764719,
           "detection_status": "success",
           "detector_id": "original_clean_diff",
           "detector_version": "1.0",
-          "detection_input_hash": "da6d3f2c2a9913262692f8c0c470ac2f07e8221b07f75032bfd870ca49181957",
+          "detection_input_hash": "76676e4ff956d3fbdd5d394184483dfe00ac88a2882575916e60ed323a7edab7",
           "active": true,
           "source_text": "",
           "ocr_status": "review_required",
@@ -90,22 +90,31 @@
           "ocr_confidence": null,
           "cross_check_adapter_id": null,
           "cross_check_text": null,
+          "panel_id": null,
+          "bubble_id": null,
+          "reading_order_index": null,
+          "translation": null,
+          "layout": null,
           "warnings": [
             "OCR: page_52d1163e3d4c_region_0001: requires manual source-text entry"
           ],
-          "created_at": "2026-08-13T05:55:40.361937Z",
-          "updated_at": "2026-08-13T05:55:40.425192Z"
+          "created_at": "2026-09-29T15:25:28.610745Z",
+          "updated_at": "2026-09-29T15:25:28.684930Z"
         }
       ],
+      "panels": [],
+      "bubbles": [],
+      "reading_order": [],
+      "structure_input_hash": null,
       "next_region_index": 2,
       "detection_run": {
         "adapter_id": "original_clean_diff",
         "adapter_version": "1.0",
-        "input_hash": "da6d3f2c2a9913262692f8c0c470ac2f07e8221b07f75032bfd870ca49181957",
+        "input_hash": "76676e4ff956d3fbdd5d394184483dfe00ac88a2882575916e60ed323a7edab7",
         "status": "success",
         "region_count": 1,
         "warnings": [],
-        "completed_at": "2026-08-13T05:55:40.362737Z"
+        "completed_at": "2026-09-29T15:25:28.613541Z"
       },
       "ocr_run": {
         "adapter_id": "manual_entry",
@@ -118,7 +127,7 @@
         "review_required": 1,
         "failed": 0,
         "cached": 0,
-        "completed_at": "2026-08-13T05:55:40.425617Z"
+        "completed_at": "2026-09-29T15:25:28.687700Z"
       },
       "warnings": []
     },
@@ -142,14 +151,14 @@
         "transform_kind": "affine",
         "matrix": [
           [
-            1.0000011035291272,
-            -2.987905412697624e-7,
-            -0.00020858398229144166
+            1.0000011011194807,
+            -3.039722882319856e-7,
+            -0.0002053552828850361
           ],
           [
-            2.987905412697624e-7,
-            1.0000011035291272,
-            -0.0007906599543757682
+            3.039722882319856e-7,
+            1.0000011011194807,
+            -0.0007889901962833531
           ],
           [
             0.0,
@@ -167,10 +176,10 @@
         },
         "match_count": 552,
         "inlier_count": 547,
-        "median_reprojection_error": 0.00036390329426888644,
+        "median_reprojection_error": 0.0003619241005101692,
         "status": "success",
         "warning": null,
-        "created_at": "2026-08-13T05:55:39.988073Z"
+        "created_at": "2026-09-29T15:25:28.430489Z"
       },
       "regions": [
         {
@@ -187,14 +196,14 @@
             "x2": 584,
             "y2": 217
           },
-          "mask_path": "cache/detection/page_41dd69f80e77/page_41dd69f80e77_region_0001-b985bf9edf6b-3a50f706fb99.png",
+          "mask_path": "cache/detection/page_41dd69f80e77/page_41dd69f80e77_region_0001-855499202931-3a50f706fb99.png",
           "orientation": "vertical",
           "orientation_confidence": 0.4518367346938776,
           "detection_confidence": 0.834866153764719,
           "detection_status": "success",
           "detector_id": "original_clean_diff",
           "detector_version": "1.0",
-          "detection_input_hash": "b985bf9edf6bdeba0e4caeaad196a1a5b1c511654462d09df2585a70ae0a6f93",
+          "detection_input_hash": "855499202931f774a30f83440d970deedfb4d16458fe6c3d03780eccd83dfdd3",
           "active": true,
           "source_text": "",
           "ocr_status": "review_required",
@@ -204,22 +213,31 @@
           "ocr_confidence": null,
           "cross_check_adapter_id": null,
           "cross_check_text": null,
+          "panel_id": null,
+          "bubble_id": null,
+          "reading_order_index": null,
+          "translation": null,
+          "layout": null,
           "warnings": [
             "OCR: page_41dd69f80e77_region_0001: requires manual source-text entry"
           ],
-          "created_at": "2026-08-13T05:55:40.391410Z",
-          "updated_at": "2026-08-13T05:55:40.432304Z"
+          "created_at": "2026-09-29T15:25:28.643271Z",
+          "updated_at": "2026-09-29T15:25:28.697720Z"
         }
       ],
+      "panels": [],
+      "bubbles": [],
+      "reading_order": [],
+      "structure_input_hash": null,
       "next_region_index": 2,
       "detection_run": {
         "adapter_id": "original_clean_diff",
         "adapter_version": "1.0",
-        "input_hash": "b985bf9edf6bdeba0e4caeaad196a1a5b1c511654462d09df2585a70ae0a6f93",
+        "input_hash": "855499202931f774a30f83440d970deedfb4d16458fe6c3d03780eccd83dfdd3",
         "status": "success",
         "region_count": 1,
         "warnings": [],
-        "completed_at": "2026-08-13T05:55:40.392035Z"
+        "completed_at": "2026-09-29T15:25:28.645932Z"
       },
       "ocr_run": {
         "adapter_id": "manual_entry",
@@ -232,7 +250,7 @@
         "review_required": 1,
         "failed": 0,
         "cached": 0,
-        "completed_at": "2026-08-13T05:55:40.432599Z"
+        "completed_at": "2026-09-29T15:25:28.700625Z"
       },
       "warnings": []
     },
@@ -256,14 +274,14 @@
         "transform_kind": "affine",
         "matrix": [
           [
-            0.9999973192370902,
-            -1.9681066296520397e-6,
-            0.002043241466154594
+            0.9999973187051157,
+            -1.968410950150131e-6,
+            0.0020432363093887853
           ],
           [
-            1.9681066296520397e-6,
-            0.9999973192370902,
-            0.0017361360156062347
+            1.968410950150131e-6,
+            0.9999973187051157,
+            0.0017364660645119148
           ],
           [
             0.0,
@@ -281,10 +299,10 @@
         },
         "match_count": 602,
         "inlier_count": 601,
-        "median_reprojection_error": 0.001460393190981933,
+        "median_reprojection_error": 0.0014605571552164082,
         "status": "success",
         "warning": null,
-        "created_at": "2026-08-13T05:55:40.275634Z"
+        "created_at": "2026-09-29T15:25:28.573386Z"
       },
       "regions": [
         {
@@ -301,14 +319,14 @@
             "x2": 584,
             "y2": 218
           },
-          "mask_path": "cache/detection/page_a0a367e0250c/page_a0a367e0250c_region_0001-c9815166457a-3a50f706fb99.png",
+          "mask_path": "cache/detection/page_a0a367e0250c/page_a0a367e0250c_region_0001-b43b8863281a-3a50f706fb99.png",
           "orientation": "vertical",
           "orientation_confidence": 0.4518367346938776,
           "detection_confidence": 0.834866153764719,
           "detection_status": "success",
           "detector_id": "original_clean_diff",
           "detector_version": "1.0",
-          "detection_input_hash": "c9815166457a8f4c2508bed897163af5d2209245d4582e0a400ad6718701d113",
+          "detection_input_hash": "b43b8863281ae80de76378f2791bb080762e394c70c93e5cb93b8b8cfb9ed965",
           "active": true,
           "source_text": "",
           "ocr_status": "review_required",
@@ -318,22 +336,31 @@
           "ocr_confidence": null,
           "cross_check_adapter_id": null,
           "cross_check_text": null,
+          "panel_id": null,
+          "bubble_id": null,
+          "reading_order_index": null,
+          "translation": null,
+          "layout": null,
           "warnings": [
             "OCR: page_a0a367e0250c_region_0001: requires manual source-text entry"
           ],
-          "created_at": "2026-08-13T05:55:40.415757Z",
-          "updated_at": "2026-08-13T05:55:40.439033Z"
+          "created_at": "2026-09-29T15:25:28.674362Z",
+          "updated_at": "2026-09-29T15:25:28.708962Z"
         }
       ],
+      "panels": [],
+      "bubbles": [],
+      "reading_order": [],
+      "structure_input_hash": null,
       "next_region_index": 2,
       "detection_run": {
         "adapter_id": "original_clean_diff",
         "adapter_version": "1.0",
-        "input_hash": "c9815166457a8f4c2508bed897163af5d2209245d4582e0a400ad6718701d113",
+        "input_hash": "b43b8863281ae80de76378f2791bb080762e394c70c93e5cb93b8b8cfb9ed965",
         "status": "success",
         "region_count": 1,
         "warnings": [],
-        "completed_at": "2026-08-13T05:55:40.416366Z"
+        "completed_at": "2026-09-29T15:25:28.676073Z"
       },
       "ocr_run": {
         "adapter_id": "manual_entry",
@@ -346,7 +373,7 @@
         "review_required": 1,
         "failed": 0,
         "cached": 0,
-        "completed_at": "2026-08-13T05:55:40.439310Z"
+        "completed_at": "2026-09-29T15:25:28.712120Z"
       },
       "warnings": []
     }
@@ -366,6 +393,18 @@
     "detection_grouping_gap": 18,
     "detection_padding": 8,
     "detection_match_iou": 0.35,
-    "ocr_cross_check_threshold": 0.82
+    "ocr_cross_check_threshold": 0.82,
+    "translator_adapter_id": "local_openai",
+    "translator_model": "",
+    "translator_base_url": "http://127.0.0.1:11434/v1",
+    "translation_context_window": 8
+  },
+  "glossary": {},
+  "characters": [],
+  "story": {
+    "chapter_summary": "",
+    "recent_dialogue": [],
+    "important_events": [],
+    "relationships": []
   }
 }

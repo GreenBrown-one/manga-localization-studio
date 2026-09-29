@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFont, UnidentifiedImageError
 
 from .errors import ImageLoadError
-from .models import ProcessingStatus, TextOrientation, TranslationStatus
+from .models import Bubble, ProcessingStatus, TextOrientation, TextRegion, TranslationStatus
 from .persistence import ProjectDocument
 
 
@@ -21,7 +21,7 @@ class RenderResult:
     rendered_regions: int
 
 
-def _render_text_layer(region: object, size: tuple[int, int]) -> Image.Image:
+def _render_text_layer(region: TextRegion, size: tuple[int, int]) -> Image.Image:
     layout = region.layout
     font = ImageFont.truetype(layout.font_path, layout.font_size)
     layer = Image.new("RGBA", size, (0, 0, 0, 0))
@@ -75,7 +75,9 @@ def _render_text_layer(region: object, size: tuple[int, int]) -> Image.Image:
     return layer
 
 
-def _clip_to_bubble(layer: Image.Image, region: object, bubble: object | None) -> Image.Image:
+def _clip_to_bubble(
+    layer: Image.Image, region: TextRegion, bubble: Bubble | None
+) -> Image.Image:
     if bubble is None:
         return layer
     polygon = bubble.safe_polygon or bubble.polygon

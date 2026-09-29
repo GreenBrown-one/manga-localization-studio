@@ -42,8 +42,6 @@ class MangaOCRAdapter:
 
     @property
     def info(self) -> AdapterInfo:
-        if INFO.version == "not-installed":
-            return INFO
         return INFO
 
     def _load_engine(self):

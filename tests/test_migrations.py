@@ -42,7 +42,13 @@ def test_schema_1_project_migrates_explicitly_through_schema_3(tmp_path: Path) -
 
 
 def test_schema_2_sample_keeps_m2_evidence_after_migration(tmp_path: Path) -> None:
-    sample = Path(__file__).parents[1] / "examples" / "sample-project" / "project.json"
+    """A captured schema-2.0 sample migrates without losing M2 region evidence.
+
+    The fixture stays at schema 2.0 on purpose: examples/sample-project is
+    regenerated with the current schema, so it cannot exercise older migrations.
+    """
+
+    sample = Path(__file__).parents[1] / "tests" / "fixtures" / "schema2-sample-project.json"
     original = json.loads(sample.read_text(encoding="utf-8"))
     assert original["schema_version"] == "2.0"
     path = tmp_path / "project.json"
@@ -58,3 +64,11 @@ def test_schema_2_sample_keeps_m2_evidence_after_migration(tmp_path: Path) -> No
     reopened = ProjectDocument.load(path)
     assert reopened.migrated_from is None
     assert reopened.project.pages[0].regions[0].source_text == original["pages"][0]["regions"][0]["source_text"]
+
+
+def test_current_sample_loads_without_migration() -> None:
+    sample = Path(__file__).parents[1] / "examples" / "sample-project" / "project.json"
+    document = ProjectDocument.load(sample)
+    assert document.migrated_from is None
+    assert document.project.schema_version == PROJECT_SCHEMA_VERSION
+    assert document.project.pages

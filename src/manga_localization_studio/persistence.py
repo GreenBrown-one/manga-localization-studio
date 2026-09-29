@@ -71,7 +71,10 @@ class ProjectDocument:
         payload = validated.model_dump_json(indent=2)
         temporary = self.path.with_suffix(self.path.suffix + ".tmp")
         try:
-            temporary.write_text(payload + "\n", encoding="utf-8")
+            with temporary.open("w", encoding="utf-8") as output:
+                output.write(payload + "\n")
+                output.flush()
+                os.fsync(output.fileno())
             os.replace(temporary, self.path)
         except OSError as exc:
             temporary.unlink(missing_ok=True)

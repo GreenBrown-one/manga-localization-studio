@@ -31,7 +31,7 @@ class _Budget:
         return True
 
 
-def _ordered_regions(page: Page):
+def ordered_regions(page: Page):
     indexed = enumerate(page.active_regions())
     explicit = {region_id: index for index, region_id in enumerate(page.reading_order)}
     return [
@@ -74,7 +74,7 @@ def build_context(
 
     page = project.page_by_id(page_id)
     budget = _Budget()
-    ordered = _ordered_regions(page)
+    ordered = ordered_regions(page)
     if any(
         region.reading_order_index is None and region.id not in page.reading_order
         for region in ordered
@@ -108,7 +108,7 @@ def build_context(
     prior = project.pages[max(0, page_index - window) : page_index]
     prior_entries: list[dict[str, Any]] = []
     for previous in prior:
-        for region in _ordered_regions(previous):
+        for region in ordered_regions(previous):
             source = _clip(region.source_text, 300, budget, "Prior-page source")
             if not source:
                 continue

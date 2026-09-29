@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0 - 2026-09-29 (development preview, pending whole-volume acceptance)
+
+M3–M8 localization workflow, still governed by explicit human review:
+
+- Schema 3.0 with explicit migration from 1.0 and 2.0.
+- Structure analysis on Clean pages: panel gutters, bubble candidates and right-to-left
+  reading-order candidates, with manual geometry editing and a versioned analysis fingerprint.
+- Bounded, text-only translation context: same-page dialogue, prior pages, glossary and
+  confirmed character facts.
+- OpenAI-compatible translator adapter that only accepts loopback endpoints; images are
+  never sent to the translation model and confirmed translations are never overwritten.
+- Rule-based translation checks (empty/echoed/numeric/negation/glossary) plus an editable
+  layout pass with safe polygons, vertical/horizontal CJK rendering and a three-image preview.
+- Draft previews versus formal export with separate review gates; atomic PNG rendering that
+  refuses to overwrite Original/Clean sources.
+- Resumable `mls batch` with JSON event reports and UTF-8 CSV review lists, reviewed-CSV
+  import guarded by SHA-256 and region-ID checks, and optional ranked OCR / local CSV
+  translation draft scripts.
+- GUI long operations (pairing, registration, detection, OCR, analysis, translation, layout,
+  rendering, export) now run on a background task runner: queued progress dialog with a
+  working cancel button, re-entrancy guard, and a window that refuses to close mid-task.
+- Atomic project saves now `fsync` the temporary file before replacing `project.json`;
+  the synthetic sample project is regenerated at schema 3.0.
+
+Automatic OCR and translations remain unverified drafts; the last published release is 0.2.0.
+
 ## 0.2.0 - 2026-08-12
 
 M2 text detection and Japanese OCR review:

@@ -11,7 +11,7 @@ from .adapters.contracts import (
     TranslationRequest,
 )
 from .cache import stable_hash
-from .context import _ordered_regions, build_context
+from .context import build_context, ordered_regions
 from .models import OCRStatus, TranslationRecord, TranslationStatus, utc_now
 from .persistence import ProjectDocument
 
@@ -114,7 +114,7 @@ def translate_page(
             raise KeyError(f"Unknown or archived region IDs: {sorted(unknown)}")
     selected = [
         region
-        for region in _ordered_regions(page)
+        for region in ordered_regions(page)
         if region_ids is None or region.id in region_ids
     ]
     settings = document.project.settings
